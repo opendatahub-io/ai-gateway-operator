@@ -43,7 +43,7 @@ type AIGatewaySpec struct {
 type BatchGatewayComponent struct {
 	// ManagementState controls whether the batch-gateway operator is deployed.
 	// +kubebuilder:validation:Enum=Managed;Removed
-	// +kubebuilder:default=Removed
+	// +kubebuilder:default=Managed
 	ManagementState string `json:"managementState,omitempty"`
 }
 

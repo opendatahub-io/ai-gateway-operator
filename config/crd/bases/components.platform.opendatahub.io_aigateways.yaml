@@ -69,7 +69,7 @@ spec:
                 description: BatchGateway controls the batch-gateway operator sub-component.
                 properties:
                   managementState:
-                    default: Removed
+                    default: Managed
                     description: ManagementState controls whether the batch-gateway
                       operator is deployed.
                     enum:
