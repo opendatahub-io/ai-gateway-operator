@@ -27,7 +27,7 @@ spec:
     - name: url
       value: https://github.com/opendatahub-io/odh-konflux-central.git
     - name: revision
-      value: fuzail/RHAI-33981-aigo-group-test-pipeline
+      value: main
     - name: pathInRepo
       value: integration-tests/ai-gateway-operator/pr-group-testing-pipeline.yaml
   taskRunTemplate:
