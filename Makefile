@@ -16,7 +16,7 @@ SHELL = /usr/bin/env bash -o pipefail
 ## Tool Versions
 CONTROLLER_GEN_VERSION ?= v0.20.1
 KUSTOMIZE_VERSION      ?= v5.8.1
-GOLANGCI_LINT_VERSION  ?= v2.11.4
+GOLANGCI_LINT_VERSION  ?= v2.15.0
 
 ## Tool Commands
 CONTROLLER_GEN = go run sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_GEN_VERSION)

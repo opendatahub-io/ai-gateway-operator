@@ -13,6 +13,22 @@ updates:
         update-types:
           - "minor"
           - "patch"
+        exclude-patterns:
+          - "k8s.io/*"
+          - "sigs.k8s.io/*"
+          - "github.com/operator-framework/*"
+          - "github.com/openshift/*"
+      # The k8s ecosystem (apimachinery, client-go, controller-runtime,
+      # structured-merge-diff, ...) must move as an aligned set; bumping one
+      # library alone misaligns the module graph and fails to compile.
+      # operator-framework and openshift libraries pin k8s versions
+      # themselves, so they move with that set too.
+      kubernetes:
+        patterns:
+          - "k8s.io/*"
+          - "sigs.k8s.io/*"
+          - "github.com/operator-framework/*"
+          - "github.com/openshift/*"
 
   - package-ecosystem: "github-actions"
     directory: "/"
