@@ -627,12 +627,17 @@ rules:
   - oauthclients
   verbs:
   - create
+- apiGroups:
+  - oauth.openshift.io
+  resourceNames:
+  - maas-consumer-portal-models-as-a-service
+  resources:
+  - oauthclients
+  verbs:
   - delete
   - get
-  - list
   - patch
   - update
-  - watch
 - apiGroups:
   - opentelemetry.io
   resources:
