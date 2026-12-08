@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: metering-service
+  namespace: odh-ai-gateway-infra
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: metering-service
+  policyTypes:
+    - Ingress
+  ingress:
+    # Cluster-internal clients only: the OTEL Collector posts usage events and
+    # the management API is reached in-cluster. Other ports stay closed.
+    - ports:
+        - protocol: TCP
+          port: 8080
