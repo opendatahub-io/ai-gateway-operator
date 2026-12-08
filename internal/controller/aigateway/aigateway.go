@@ -441,10 +441,20 @@ func (m *Module) overWriteCondition(ctx context.Context, rr *odhtypes.Reconcilia
 	}
 
 	if meteringOnlyManaged(obj) {
-		ready, err := deploymentAvailable(ctx, rr, meteringServiceDeploymentName,
-			deriveInfrastructureNamespace(m.cfg.ApplicationsNamespace))
-		if err != nil {
-			return fmt.Errorf("checking %s Deployment: %w", meteringServiceDeploymentName, err)
+		// reportSubModuleStatus runs before this action and already observed
+		// the Deployment once. Reuse that observation so both conditions
+		// describe the same state: a second read can straddle a rollout and
+		// publish MeteringReady=False alongside DeploymentsAvailable=True.
+		ready := false
+		if cond := rr.Conditions.GetCondition(status.ConditionMeteringReady); cond != nil {
+			ready = cond.Status == metav1.ConditionTrue
+		} else {
+			var err error
+			ready, err = deploymentAvailable(ctx, rr, meteringServiceDeploymentName,
+				deriveInfrastructureNamespace(m.cfg.ApplicationsNamespace))
+			if err != nil {
+				return fmt.Errorf("checking %s Deployment: %w", meteringServiceDeploymentName, err)
+			}
 		}
 		if ready {
 			rr.Conditions.MarkTrue(status.ConditionDeploymentsAvailable)
@@ -1019,14 +1029,28 @@ func (m *Module) renderAIGridOperator(_ context.Context, rr *odhtypes.Reconcilia
 // applies them to the applications namespace.
 func (m *Module) setMeteringNamespace(ctx context.Context, rr *odhtypes.ReconciliationRequest) error {
 	ns := deriveInfrastructureNamespace(m.cfg.ApplicationsNamespace)
-	if err := ensureNamespace(ctx, rr.Client, ns); err != nil {
-		return fmt.Errorf("ensure metering infrastructure namespace %s: %w", ns, err)
-	}
+	pinned := false
 	for i := range rr.Resources {
 		resource := &rr.Resources[i]
 		if resource.GetLabels()["app.kubernetes.io/name"] == meteringServiceDeploymentName {
 			resource.SetNamespace(ns)
+			pinned = true
 		}
+	}
+	if !pinned {
+		// Metering is Removed: nothing needs the namespace, and creating or
+		// relabelling one on teardown would leak ownership markers.
+		return nil
+	}
+	if ns == m.cfg.ApplicationsNamespace {
+		// A custom applications namespace makes the infrastructure namespace
+		// the same object. It already exists and is owned by whatever manages
+		// the applications namespace; do not relabel it as generated
+		// infrastructure.
+		return nil
+	}
+	if err := ensureNamespace(ctx, rr.Client, ns); err != nil {
+		return fmt.Errorf("ensure metering infrastructure namespace %s: %w", ns, err)
 	}
 	return nil
 }
