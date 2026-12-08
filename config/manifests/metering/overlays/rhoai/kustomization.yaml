@@ -20,7 +20,21 @@ patches:
         path: /metadata/namespace
         value: redhat-ai-gateway-infra
   - target:
+      kind: ServiceMonitor
+      name: metering-service
+    patch: |-
+      - op: replace
+        path: /metadata/namespace
+        value: redhat-ai-gateway-infra
+  - target:
       kind: ServiceAccount
+      name: metering-service
+    patch: |-
+      - op: replace
+        path: /metadata/namespace
+        value: redhat-ai-gateway-infra
+  - target:
+      kind: NetworkPolicy
       name: metering-service
     patch: |-
       - op: replace
