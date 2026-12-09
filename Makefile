@@ -112,6 +112,141 @@ cleanup-integration: ## Clean up integration test resources from the cluster.
 cleanup-e2e: ## Clean up e2e test resources and uninstall operator from the cluster.
 	./hack/scripts/cleanup-e2e.sh "$(OPERATOR_NAMESPACE)"
 
+##@ Manifest lint
+
+# kube-linter profile registry (see docs/kube-linter.md). One explicit
+# target per deployed Kustomize root calls the generic engine
+# (hack/scripts/lint-manifests.sh), which renders the root with pinned
+# Kustomize and lints the stream with pinned kube-linter. Targets are
+# enumerated, not a pattern rule, so a mistyped profile name fails with
+# "No rule to make target" instead of linting nothing.
+#
+# The registry lives in this Makefile rather than an included
+# hack/lint-manifests.mk because both Dockerfiles COPY the Makefile
+# without hack/ and run make in the image build: a plain include of a
+# file missing from the build context would break the image build.
+#
+# Profile names are lowercase alphanumeric segments with hyphens or
+# underscores; the CI workflow validates this shape before use.
+#
+# Findings fail by default (KUBE_LINTER_FAIL_ON_FINDINGS=true). A profile
+# is made advisory only with a target-specific
+# `export KUBE_LINTER_FAIL_ON_FINDINGS = false` next to its target, with
+# the rationale and re-arm path above it. Advisory downgrades findings
+# only: render and lint errors still fail.
+#
+# Renderer: standalone Kustomize, the same KUSTOMIZE_VERSION pin used
+# above. --enable-helm is passed on every render; none of these roots
+# declares helmCharts, so no Helm executable is needed.
+LINT_KUSTOMIZE := sigs.k8s.io/kustomize/kustomize/v5@$(KUSTOMIZE_VERSION)
+
+LINT_PROFILES := \
+	ai-gateway-operator-odh \
+	ai-gateway-operator-rhoai \
+	aigatewaycontroller-default \
+	maascontroller-default \
+	maascontroller-xks \
+	batchgateway-base \
+	aigrid-crds \
+	aigrid-openshift
+
+.PHONY: lint-manifests print-lint-profiles lint-kube-linter-fixtures $(addprefix lint-manifests/,$(LINT_PROFILES))
+
+# This operator, as opendatahub-operator deploys it on ODH
+# (internal/controller/modules/aigateway: manifests/ai-gateway-operator/overlays/odh).
+lint-manifests/ai-gateway-operator-odh:
+	bash ./hack/scripts/lint-manifests.sh ai-gateway-operator-odh \
+	  config/manifests/ai-gateway-operator/overlays/odh/kustomization.yaml \
+	  $(LINT_KUSTOMIZE) build --enable-helm \
+	  config/manifests/ai-gateway-operator/overlays/odh
+
+# This operator on self-managed RHOAI (overlays/rhoai).
+lint-manifests/ai-gateway-operator-rhoai:
+	bash ./hack/scripts/lint-manifests.sh ai-gateway-operator-rhoai \
+	  config/manifests/ai-gateway-operator/overlays/rhoai/kustomization.yaml \
+	  $(LINT_KUSTOMIZE) build --enable-helm \
+	  config/manifests/ai-gateway-operator/overlays/rhoai
+
+# Vendored operands below (make get-manifests): the paths are the
+# ManifestInfo SourcePath values in internal/controller/aigateway/aigateway.go.
+# Fix findings upstream and re-vendor; edits here are wiped by get-manifests.
+#
+# ADVISORY profiles: every operand profile that has findings at onboarding
+# runs with findings downgraded to warnings (still uploaded to Code
+# Scanning; render and lint errors still fail). This repository cannot fix
+# them, and some only exist because the static render lacks the namespace
+# this operator forces at runtime. Re-arm a profile by deleting its
+# override line once `make lint-manifests/<profile>` is clean after
+# re-vendoring. Findings and owners: docs/kube-linter.md.
+
+# ai-gateway-controller (aiGatewayControllerMI, SourcePath "default").
+# Re-arm after opendatahub-io/ai-gateway-controller#292 (RHAI-138192) reaches
+# the vendored stable branch.
+lint-manifests/aigatewaycontroller-default: export KUBE_LINTER_FAIL_ON_FINDINGS = false
+lint-manifests/aigatewaycontroller-default:
+	bash ./hack/scripts/lint-manifests.sh aigatewaycontroller-default \
+	  config/manifests/aigatewaycontroller/default/kustomization.yaml \
+	  $(LINT_KUSTOMIZE) build --enable-helm \
+	  config/manifests/aigatewaycontroller/default
+
+# models-as-a-service controller on OpenShift (maasMI, SourcePath "default").
+# Re-arm after the models-as-a-service onboarding (RHAI-138211).
+lint-manifests/maascontroller-default: export KUBE_LINTER_FAIL_ON_FINDINGS = false
+lint-manifests/maascontroller-default:
+	bash ./hack/scripts/lint-manifests.sh maascontroller-default \
+	  config/manifests/maascontroller/default/kustomization.yaml \
+	  $(LINT_KUSTOMIZE) build --enable-helm \
+	  config/manifests/maascontroller/default
+
+# models-as-a-service controller on xKS (maasMI, SourcePath "overlays/xks").
+# Re-arm after the models-as-a-service onboarding (RHAI-138211).
+lint-manifests/maascontroller-xks: export KUBE_LINTER_FAIL_ON_FINDINGS = false
+lint-manifests/maascontroller-xks:
+	bash ./hack/scripts/lint-manifests.sh maascontroller-xks \
+	  config/manifests/maascontroller/overlays/xks/kustomization.yaml \
+	  $(LINT_KUSTOMIZE) build --enable-helm \
+	  config/manifests/maascontroller/overlays/xks
+
+# llm-d batch gateway operator (batchMI, SourcePath "base").
+# Re-arm after llm-d-batch-gateway-operator sets the NetworkPolicy namespace
+# (no tracking issue yet; see docs/kube-linter.md).
+lint-manifests/batchgateway-base: export KUBE_LINTER_FAIL_ON_FINDINGS = false
+lint-manifests/batchgateway-base:
+	bash ./hack/scripts/lint-manifests.sh batchgateway-base \
+	  config/manifests/batchgateway/base/kustomization.yaml \
+	  $(LINT_KUSTOMIZE) build --enable-helm \
+	  config/manifests/batchgateway/base
+
+# AI Grid CRDs (aiGridMI, SourcePath "crds").
+lint-manifests/aigrid-crds:
+	bash ./hack/scripts/lint-manifests.sh aigrid-crds \
+	  config/manifests/aigrid/crds/kustomization.yaml \
+	  $(LINT_KUSTOMIZE) build --enable-helm \
+	  config/manifests/aigrid/crds
+
+# AI Grid operator (aiGridOperatorMI, SourcePath "overlays/openshift").
+# Re-arm after praxis-ai-grid-operator resolves its findings (no tracking
+# issue yet; see docs/kube-linter.md).
+lint-manifests/aigrid-openshift: export KUBE_LINTER_FAIL_ON_FINDINGS = false
+lint-manifests/aigrid-openshift:
+	bash ./hack/scripts/lint-manifests.sh aigrid-openshift \
+	  config/manifests/aigrid/overlays/openshift/kustomization.yaml \
+	  $(LINT_KUSTOMIZE) build --enable-helm \
+	  config/manifests/aigrid/overlays/openshift
+
+lint-manifests: ## Lint every kube-linter manifest profile (all run; fails afterwards).
+	@failed=0; for profile in $(LINT_PROFILES); do \
+	  $(MAKE) --no-print-directory lint-manifests/$$profile || failed=1; done; exit $$failed
+
+# CI discovers its matrix from this target: the workflow converts the
+# output to a JSON matrix object. The contract (one plain profile per
+# line, nothing else) is load-bearing.
+print-lint-profiles: ## Print the kube-linter profile list, one per line.
+	@printf '%s\n' $(LINT_PROFILES)
+
+lint-kube-linter-fixtures: ## Run the positive/negative fixtures for the custom kube-linter checks.
+	bash ./test/kube-linter/custom-checks.sh
+
 ##@ Build
 
 VERSION_PKG    = github.com/opendatahub-io/ai-gateway-operator/pkg/version

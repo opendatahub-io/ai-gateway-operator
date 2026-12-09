@@ -1,0 +1,15 @@
+# no-system-group-binding positive control: must FIRE (1 finding).
+# ClusterRoleBinding granting a ClusterRole to every authenticated user.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bad-system-group
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- kind: Group
+  name: system:authenticated
+  apiGroup: rbac.authorization.k8s.io

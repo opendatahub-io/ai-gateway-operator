@@ -20,6 +20,29 @@ patches:
   - path: cert_metrics_manager_patch.yaml
     target:
       kind: Deployment
+  # kube-linter exception, scoped to this ODH-facing overlay (not config/default).
+  # On DSCI-managed clusters (OpenShift) the operator runs in the DSCI
+  # applications namespace, where opendatahub-operator reconciles a default
+  # ingress NetworkPolicy (dscinitialization ReconcileDefaultNetworkPolicy)
+  # that selects this pod. There the pod is isolated at runtime by a policy
+  # this repo does not ship and the lint render cannot see, and because
+  # NetworkPolicies are additive, shipping our own could only widen ingress.
+  # Known gap: on xKS opendatahub-operator runs with its DSCI controller
+  # disabled, so that policy does not exist and this annotation hides a real
+  # finding (xKS renders overlays/rhoai, the same overlay as RHOAI). See
+  # "Coverage limits" in docs/kube-linter.md.
+  # Re-arm: delete this patch once xKS has its own overlay or the operator
+  # ships a policy that suits both, or if the DSCI default policy goes away.
+  - target:
+      kind: Deployment
+      name: operator
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: operator
+        annotations:
+          ignore-check.kube-linter.io/non-isolated-pod: "DSCI-managed clusters: isolated at runtime by opendatahub-operator's default NetworkPolicy; not isolated on xKS, see docs/kube-linter.md"
 
 # operator-params holds the operator image. opendatahub-operator substitutes
 # AI_GATEWAY_OPERATOR_IMAGE in params.env with the digest-pinned reference at

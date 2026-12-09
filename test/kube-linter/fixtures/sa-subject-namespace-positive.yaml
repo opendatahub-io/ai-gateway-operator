@@ -1,0 +1,15 @@
+# sa-subject-namespace positive control: must FIRE (1 finding).
+# A ClusterRoleBinding ServiceAccount subject without a namespace is
+# rejected by the API server on apply.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: missing-sa-namespace
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- kind: ServiceAccount
+  name: worker
