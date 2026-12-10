@@ -105,6 +105,10 @@ import (
 // +kubebuilder:rbac:groups=grid.praxis.fast,resources=agenttoolproviders/status;gridnetworks/status;gridsites/status;inferenceproviders/status,verbs=get;patch
 // +kubebuilder:rbac:groups="",resources=serviceaccounts/token,resourceNames=grid-operator-metrics-scraper,verbs=create
 // +kubebuilder:rbac:urls=/metrics,verbs=get
+// Grid v0.3.2 openshift overlay applies these two cluster-scoped policies and their bindings.
+// list/watch/create cannot be limited by name; mutation is limited to the objects the overlay ships.
+// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,verbs=create;list;watch
+// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,resourceNames=grid-operator-endpointslice-cleanup;grid-operator-protect-config,verbs=get;update;patch;delete
 
 // ai-gateway-controller deployment - permissions to deploy its vendored manifests
 // (fetched by make get-manifests; do not edit config/manifests/aigatewaycontroller/
