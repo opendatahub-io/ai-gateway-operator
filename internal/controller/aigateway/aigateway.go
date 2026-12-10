@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"os"
+	"path"
 	"sort"
 	"strings"
 
@@ -145,6 +146,10 @@ func deriveAIGridNamespace(appNs string) string {
 	return base + "-" + hash + suffix
 }
 
+var meteringImageParamMap = map[string]string{
+	"metering-service-image": "RELATED_IMAGE_ODH_AI_METERING_SERVICE_IMAGE",
+}
+
 // aiGridCRDSuffix is the API group suffix shared by all AI Grid CRDs.
 const aiGridCRDSuffix = ".grid.praxis.fast"
 
@@ -168,7 +173,8 @@ type Module struct {
 	aiGridOperatorManifestInfo      odhtypes.ManifestInfo
 	// apiReader reads past the manager cache, for one-off lookups that must not
 	// start an informer.
-	apiReader client.Reader
+	apiReader            client.Reader
+	meteringManifestInfo odhtypes.ManifestInfo
 }
 
 // NewModule creates a Module with one-shot computed state.
@@ -237,6 +243,23 @@ func NewModule(cfg *moduleconfig.Config) (*Module, error) {
 		return nil, fmt.Errorf("failed to update images on path %s: %w", aiGridOperatorMI, err)
 	}
 
+	meteringSourcePath := "default"
+	if cfg.ApplicationsNamespace == rhoaiApplicationsNS {
+		meteringSourcePath = "overlays/rhoai"
+	}
+
+	meteringMI := odhtypes.ManifestInfo{
+		Path:       cfg.ManifestsPath,
+		ContextDir: "metering",
+		SourcePath: meteringSourcePath,
+	}
+
+	// Apply the image params to the shared base: the RHOAI overlay has no
+	// params.env of its own, so applying there would silently drop the override.
+	if err := odhdeploy.ApplyParams(path.Join(cfg.ManifestsPath, "metering", "default"), "params.env", meteringImageParamMap, nil); err != nil {
+		return nil, fmt.Errorf("failed to update images on path %s: %w", meteringMI, err)
+	}
+
 	return &Module{
 		cfg:                             cfg,
 		version:                         v,
@@ -245,6 +268,7 @@ func NewModule(cfg *moduleconfig.Config) (*Module, error) {
 		aiGatewayControllerManifestInfo: aiGatewayControllerMI,
 		aiGridManifestInfo:              aiGridMI,
 		aiGridOperatorManifestInfo:      aiGridOperatorMI,
+		meteringManifestInfo:            meteringMI,
 	}, nil
 }
 
@@ -278,6 +302,10 @@ func (m *Module) initialize(ctx context.Context, rr *odhtypes.ReconciliationRequ
 			return fmt.Errorf("ensure namespace %s: %w", gridNs, err)
 		}
 		rr.Manifests = append(rr.Manifests, m.aiGridManifestInfo)
+	}
+
+	if obj.Spec.Metering.ManagementState == managedState {
+		rr.Manifests = append(rr.Manifests, m.meteringManifestInfo)
 	}
 
 	keepMaaSInstalled := obj.Spec.ModelsAsAService.ManagementState == managedState
@@ -345,7 +373,8 @@ func (m *Module) initialize(ctx context.Context, rr *odhtypes.ReconciliationRequ
 func anySubModuleManaged(obj *componentApi.AIGateway) bool {
 	return obj.Spec.BatchGateway.ManagementState == managedState ||
 		obj.Spec.ModelsAsAService.ManagementState == managedState ||
-		obj.Spec.AIGrid.ManagementState == managedState
+		obj.Spec.AIGrid.ManagementState == managedState ||
+		obj.Spec.Metering.ManagementState == managedState
 }
 
 // aiGridOnly reports whether aiGrid is the only Managed sub-module.
@@ -409,6 +438,35 @@ func (m *Module) overWriteCondition(ctx context.Context, rr *odhtypes.Reconcilia
 
 	if aiGridOnly(obj) {
 		return m.aiGridOnlyDeploymentsAvailable(ctx, rr)
+	}
+
+	if meteringOnlyManaged(obj) {
+		// reportSubModuleStatus runs before this action and already observed
+		// the Deployment once. Reuse that observation so both conditions
+		// describe the same state: a second read can straddle a rollout and
+		// publish MeteringReady=False alongside DeploymentsAvailable=True.
+		ready := false
+		if cond := rr.Conditions.GetCondition(status.ConditionMeteringReady); cond != nil {
+			ready = cond.Status == metav1.ConditionTrue
+		} else {
+			var err error
+			ready, err = deploymentAvailable(ctx, rr, meteringServiceDeploymentName,
+				deriveInfrastructureNamespace(m.cfg.ApplicationsNamespace))
+			if err != nil {
+				return fmt.Errorf("checking %s Deployment: %w", meteringServiceDeploymentName, err)
+			}
+		}
+		if ready {
+			rr.Conditions.MarkTrue(status.ConditionDeploymentsAvailable)
+		} else {
+			rr.Conditions.MarkFalse(
+				status.ConditionDeploymentsAvailable,
+				conditions.WithReason(status.SubModuleNotReadyReason),
+				conditions.WithMessage("metering is Managed but the deployment is not yet available"),
+			)
+		}
+
+		return nil
 	}
 
 	if anySubModuleManaged(obj) {
@@ -734,6 +792,42 @@ func (m *Module) reportSubModuleStatus(ctx context.Context, rr *odhtypes.Reconci
 		)
 	}
 
+	// MeteringReady — reflects the readyReplicas of the AI Metering Service
+	// Deployment, which runs in the shared infrastructure namespace.
+	if obj.Spec.Metering.ManagementState == managedState {
+		ready, err := deploymentAvailable(ctx, rr, meteringServiceDeploymentName, deriveInfrastructureNamespace(ns))
+		if err != nil {
+			return fmt.Errorf("checking %s Deployment: %w", meteringServiceDeploymentName, err)
+		}
+		if ready {
+			rr.Conditions.MarkTrue(
+				status.ConditionMeteringReady,
+				conditions.WithReason(status.SubModuleReadyReason),
+				conditions.WithMessage("metering is Managed and the deployment is available"),
+			)
+		} else {
+			rr.Conditions.MarkFalse(
+				status.ConditionMeteringReady,
+				conditions.WithReason(status.SubModuleNotReadyReason),
+				conditions.WithMessage("metering is Managed but the deployment is not yet available"),
+			)
+			// Surface unavailable metering in the aggregate availability so the
+			// AIGateway does not report Ready while metering is down.
+			rr.Conditions.MarkFalse(
+				status.ConditionDeploymentsAvailable,
+				conditions.WithReason(status.SubModuleNotReadyReason),
+				conditions.WithMessage("metering is Managed but the deployment is not yet available"),
+			)
+		}
+	} else {
+		rr.Conditions.MarkFalse(
+			status.ConditionMeteringReady,
+			conditions.WithSeverity(common.ConditionSeverityInfo),
+			conditions.WithReason(status.SubModuleRemovedReason),
+			conditions.WithMessage("metering ManagementState is Removed"),
+		)
+	}
+
 	return nil
 }
 
@@ -928,4 +1022,43 @@ func (m *Module) renderAIGridOperator(_ context.Context, rr *odhtypes.Reconcilia
 	rr.Resources = append(rr.Resources, objs...)
 
 	return nil
+}
+
+// setMeteringNamespace pins the Metering Service resources to the shared
+// infrastructure namespace after rendering. The module renderer otherwise
+// applies them to the applications namespace.
+func (m *Module) setMeteringNamespace(ctx context.Context, rr *odhtypes.ReconciliationRequest) error {
+	ns := deriveInfrastructureNamespace(m.cfg.ApplicationsNamespace)
+	pinned := false
+	for i := range rr.Resources {
+		resource := &rr.Resources[i]
+		if resource.GetLabels()["app.kubernetes.io/name"] == meteringServiceDeploymentName {
+			resource.SetNamespace(ns)
+			pinned = true
+		}
+	}
+	if !pinned {
+		// Metering is Removed: nothing needs the namespace, and creating or
+		// relabelling one on teardown would leak ownership markers.
+		return nil
+	}
+	if ns == m.cfg.ApplicationsNamespace {
+		// A custom applications namespace makes the infrastructure namespace
+		// the same object. It already exists and is owned by whatever manages
+		// the applications namespace; do not relabel it as generated
+		// infrastructure.
+		return nil
+	}
+	if err := ensureNamespace(ctx, rr.Client, ns); err != nil {
+		return fmt.Errorf("ensure metering infrastructure namespace %s: %w", ns, err)
+	}
+	return nil
+}
+
+// meteringOnlyManaged reports whether metering is the only managed sub-module.
+func meteringOnlyManaged(obj *componentApi.AIGateway) bool {
+	return obj.Spec.Metering.ManagementState == managedState &&
+		obj.Spec.BatchGateway.ManagementState != managedState &&
+		obj.Spec.ModelsAsAService.ManagementState != managedState &&
+		obj.Spec.AIGrid.ManagementState != managedState
 }

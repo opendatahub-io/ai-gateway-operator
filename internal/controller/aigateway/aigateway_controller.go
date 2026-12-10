@@ -252,6 +252,7 @@ func NewReconciler(
 		)).
 		WithAction(m.renderAIGridOperator).
 		WithAction(m.annotateResource).
+		WithAction(m.setMeteringNamespace).
 		WithAction(m.migrateSelector).
 		WithAction(deploy.NewAction(
 			deploy.WithCache(),
@@ -266,6 +267,10 @@ func NewReconciler(
 		WithAction(gc.NewAction(
 			gc.InNamespace(cfg.ApplicationsNamespace),
 			gc.WithObjectPredicate(m.maasAwareGCPredicate),
+		)).
+		WithAction(gc.NewAction(
+			gc.InNamespace(deriveInfrastructureNamespace(cfg.ApplicationsNamespace)),
+			gc.WithObjectPredicate(meteringGCPredicate),
 		)).
 		WithConditions(
 			status.ConditionDeploymentsAvailable,
