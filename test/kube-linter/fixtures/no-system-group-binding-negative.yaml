@@ -1,0 +1,24 @@
+# no-system-group-binding negative control: must stay SILENT.
+# A non-system Group and a ServiceAccount the corpus creates.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: worker
+  namespace: team-a
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ok-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- kind: Group
+  name: team-a-admins
+  apiGroup: rbac.authorization.k8s.io
+- kind: ServiceAccount
+  name: worker
+  namespace: team-a

@@ -1,0 +1,254 @@
+# kube-linter configuration for ai-gateway-operator (RHAI-138200)
+#
+# Attribution (baseline candidate set): OpenDataHub operator `.kube-linter.yaml`
+#   https://raw.githubusercontent.com/opendatahub-io/opendatahub-operator/4558b26044ce3ed76719e6fb3461357decb5a0b6/.kube-linter.yaml
+#   revision 4558b26044ce3ed76719e6fb3461357decb5a0b6 (2026-01-22), as shipped
+#   by the rhai-kube-linter skill (red-hat-data-services/rhoai-guardrail-skills
+#   @ b48118329104bc2d2f4707dd0dd8dbc884e402d6).
+#
+# Adapted against the renders of every profile in the Makefile's
+# "Manifest lint" section (this operator's ODH/RHOAI overlays plus the
+# vendored operand roots it deploys). Every addition, omission, and
+# customization below carries its evidence and re-arm path. The category
+# comments are the baseline's policy intentions, not proof of CIS/RHAI
+# compliance. Validated against kube-linter v0.8.3
+# (module golang.stackrox.io/kube-linter); see docs/kube-linter.md.
+checks:
+  # Default checks are not automatically added; only the explicit list below runs.
+  doNotAutoAddDefaults: true
+  # All built-ins are not added; omissions are deliberate, per check.
+  addAllBuiltIn: false
+
+  include:
+    # ===========================================================================
+    # CONTAINER SECURITY - Privilege & Isolation
+    # ===========================================================================
+    # Evidence: the operator Deployment and every vendored operand Deployment
+    # set securityContext (runAsNonRoot, allowPrivilegeEscalation: false,
+    # readOnlyRootFilesystem, drop ALL); the full baseline set guards that.
+    - "privileged-container"              # No privileged mode (bypasses all security)
+    - "privilege-escalation-container"    # Prevent allowPrivilegeEscalation=true
+    - "run-as-non-root"                   # Enforce runAsNonRoot (CWE-250)
+    - "host-network"                      # No host network namespace sharing
+    - "host-pid"                          # No host PID namespace sharing
+    - "host-ipc"                          # No host IPC namespace sharing
+    - "docker-sock"                       # No docker.sock mount (container escape)
+    - "sensitive-host-mounts"             # No mounting /, /etc, /sys, /proc, etc.
+    - "writable-host-mount"               # Host mounts must be readOnly
+    - "no-read-only-root-fs"              # Enforce readOnlyRootFilesystem
+    # Fixture-proven on v0.8.3 (baseline note): silent when a container
+    # declares no capabilities stanza at all; fires only on a declared
+    # stanza — add: NET_RAW, or a drop list missing NET_RAW/ALL.
+    - "drop-net-raw-capability"           # Drop NET_RAW (packet crafting)
+    - "unsafe-proc-mount"                 # Prevent procMount=Unmasked
+    - "unsafe-sysctls"                    # Block dangerous sysctls
+
+    # ===========================================================================
+    # RBAC & ACCESS CONTROL
+    # ===========================================================================
+    # This is a module operator: it installs operand ClusterRoles, so its own
+    # manager ClusterRole must hold every permission those roles grant
+    # (Kubernetes RBAC escalation rules). access-to-secrets and
+    # access-to-create-pods on the manager binding are therefore expected
+    # requirements to classify per object (docs/kube-linter.md), never grounds
+    # to drop the checks: they still guard every other binding in the corpus.
+    - "cluster-admin-role-binding"        # CIS 5.1.1: Restrict cluster-admin
+    - "access-to-secrets"                 # CIS 5.1.2: Limit secret access
+    - "wildcard-in-rules"                 # CIS 5.1.3: No wildcards in RBAC
+    - "access-to-create-pods"             # CIS 5.1.4: Restrict pod creation
+    - "no-system-group-binding"           # Custom check, defined below
+    - "sa-subject-namespace"              # Custom check, defined below
+    - "sa-subject-exists"                 # Custom check, defined below
+
+    # ===========================================================================
+    # SECRET MANAGEMENT
+    # ===========================================================================
+    - "env-var-secret"                    # No secrets in env vars (use secretKeyRef)
+    - "read-secret-from-env-var"          # CIS 5.4.1: Prefer mounted secrets
+
+    # ===========================================================================
+    # SERVICE ACCOUNT SECURITY
+    # ===========================================================================
+    - "default-service-account"           # Don't use default SA (create dedicated)
+    - "non-existent-service-account"      # Validate SA exists
+
+    # ===========================================================================
+    # NETWORK SECURITY
+    # ===========================================================================
+    - "privileged-ports"                  # No ports < 1024 (require root)
+    - "ssh-port"                          # Flag SSH exposure (port 22)
+    - "exposed-services"                  # No NodePort/LoadBalancer (use Ingress)
+    - "non-isolated-pod"                  # Require NetworkPolicy
+
+    # ===========================================================================
+    # RELIABILITY & AVAILABILITY
+    # ===========================================================================
+    - "no-liveness-probe"                 # Require liveness probes
+    - "no-readiness-probe"                # Require readiness probes
+    # Probe ports must be declared by the container (container.ports).
+    - "liveness-port"                     # Liveness probe port must be container-declared
+    - "readiness-port"                    # Readiness probe port must be container-declared
+    # ServiceMonitor selectors must resolve to a Service in the lint corpus.
+    # Evidence: the aigatewaycontroller-default, maascontroller-default and
+    # aigrid-openshift profiles ship ServiceMonitors next to their metrics
+    # Services; silent on all three at onboarding.
+    - "dangling-servicemonitor"           # ServiceMonitor must resolve to a Service
+    # Evidence: the operator's manager container and most operand containers
+    # set requests and limits. Observed v0.8.3 messages at onboarding: "has
+    # cpu request 0" and "has memory limit 0", i.e. these guard requests.cpu
+    # and limits.memory; a missing limits.cpu is outside their coverage.
+    - "unset-cpu-requirements"            # Require CPU requests
+    - "unset-memory-requirements"         # Require memory limits
+    # ADAPTATION (extra, not in the baseline): every profile renders its
+    # workloads together with their Services and NetworkPolicies in one
+    # stream. Silent on both ai-gateway-operator profiles; they verify that
+    # a NetworkPolicy or Service selector actually matches a pod template,
+    # and catch selector/label drift on re-vendoring.
+    # Trade-off if dropped: cross-resource wiring regressions go uncaught.
+    - "dangling-service"                  # Service selector must match a pod template
+    - "dangling-networkpolicy"            # NetworkPolicy podSelector must match a pod template
+    - "dangling-networkpolicypeer-podselector"  # Ingress/egress peer podSelector must match
+    - "mismatching-selector"              # Deployment selector must match its pod labels
+
+    # OMITTED — confirmed noise on idiomatic controller manifests (rhai-kube-linter
+    # operator recipe); every Deployment here is a single-replica,
+    # leader-elected controller. Re-arm by moving a line into include:
+    # - "no-rolling-update-strategy"  # fires on every Deployment without an
+    #                                 # explicit strategy; the API default is
+    #                                 # already RollingUpdate
+    # - "minimum-three-replicas"      # controllers are deliberately 1 replica
+    #                                 # with leader election
+    # - "no-anti-affinity"            # silent at 1 replica; nothing is HA-class
+    # - "dnsconfig-options"           # fires on every pod without dnsConfig
+    # - "restart-policy"              # fires when a Deployment omits the
+    #                                 # redundant restartPolicy: Always
+
+    # ===========================================================================
+    # NAMESPACE ISOLATION
+    # ===========================================================================
+    # Silent on every profile at onboarding. Operand objects are moved into
+    # the applications namespace by this operator's kustomize render action
+    # at runtime; the check still guards the operator's own overlays.
+    - "use-namespace"                     # CIS 5.7.1, 5.7.4: Don't use default namespace
+
+    # ===========================================================================
+    # CONFIGURATION HYGIENE
+    # ===========================================================================
+    # The API server accepts duplicate env var names within a container; at
+    # runtime the last entry silently wins (e.g. a patch adding a variable the
+    # base already sets). The operator's manager_metrics_patch.yaml appends
+    # env entries, which is exactly that class.
+    - "duplicate-env-var"                 # No duplicate env var names (last wins)
+
+    # ===========================================================================
+    # IMAGE SECURITY
+    # ===========================================================================
+    # Baseline built-in kept as is. NOT adopted: a stronger "mutable-tag"
+    # BlockList adding :odh-stable (ai-gateway-controller's adaptation).
+    # Evidence: every image in every profile here is a params.env placeholder
+    # (quay.io/...:odh-stable) that is always replaced at deploy time —
+    # opendatahub-operator substitutes AI_GATEWAY_OPERATOR_IMAGE with a
+    # digest, and this operator's ApplyParams substitutes the operand
+    # images from RELATED_IMAGE_* — so :odh-stable would fire on every
+    # workload without signal. latest-tag still catches an untagged or
+    # :latest image that survives the placeholder replacements.
+    # Re-arm: re-register latest-tag as "mutable-tag" (see the
+    # ai-gateway-controller .kube-linter.yaml) once placeholders are digests.
+    - "latest-tag"                        # No 'latest' tag or untagged images
+
+customChecks:
+  # Flags ClusterRoleBindings whose subjects include system:* groups
+  # (e.g. system:authenticated, system:unauthenticated). Inherited from the
+  # attributed baseline; keep unless the consumer has an equivalent check.
+  - name: "no-system-group-binding"
+    description: "Ensure ClusterRoleBindings do not target system groups"
+    remediation: "Remove references to system groups (e.g., system:authenticated, system:unauthenticated) from ClusterRoleBinding subjects"
+    template: "cel-expression"
+    scope:
+      objectKinds:
+        - ClusterRoleBinding
+    params:
+      check: |
+        has(object.subjects) && dyn(object.subjects).exists(s, s.kind == "Group" && s.name.startsWith("system:"))
+          ? "ClusterRoleBinding references system group"
+          : ""
+  # Flags ClusterRoleBindings with a ServiceAccount subject that has no
+  # namespace. The Kubernetes OpenAPI schema does not require it
+  # (Subject requires only kind and name) — the rule lives in API-server
+  # validation code, which rejects a ClusterRoleBinding with such a
+  # subject on apply. A RoleBinding subject without a namespace is VALID:
+  # it defaults to the binding's own namespace, so RoleBindings are out of
+  # scope for this check (flagging them would report valid manifests). A
+  # namespace-less subject in a checked-in fragment may be deliberate
+  # (completed by the consuming Kustomize overlay's namespace transformer)
+  # — classify findings against the composition context, and verify by
+  # rendering.
+  # CEL notes (cel-expression template, v0.8.3): the expression MUST return
+  # a string — empty means clean, non-empty is the finding message (a
+  # boolean return is a type error that fires on every scoped object); the
+  # env types `object` as map(string, any), so comprehensions over object
+  # fields require a dyn() cast, as below. The Go→JSON round-trip applies
+  # omitempty: the subjects key exists only when non-empty, and an
+  # empty-string namespace is omitted — !has(s.namespace) covers both.
+  - name: "sa-subject-namespace"
+    description: "ServiceAccount subjects in ClusterRoleBindings must have a namespace"
+    remediation: "Set subjects[].namespace for ServiceAccount subjects in ClusterRoleBindings, or compose the fragment under an overlay whose namespace transformer fills it"
+    template: "cel-expression"
+    scope:
+      objectKinds:
+        - ClusterRoleBinding
+    params:
+      check: |
+        has(object.subjects) && dyn(object.subjects).exists(s, s.kind == "ServiceAccount" && !has(s.namespace))
+          ? "ServiceAccount subject is missing its namespace — a ClusterRoleBinding with such a subject is rejected on apply"
+          : ""
+  # Flags RoleBindings/ClusterRoleBindings whose ServiceAccount subject names
+  # an identity no manifest in the lint corpus creates. Such a binding renders
+  # and schema-validates cleanly but grants nothing once applied — no builtin
+  # check covers binding subjects (non-existent-service-account covers only
+  # pod specs). This is the dangling-reference class: it cannot be produced by
+  # Kustomize namePrefix/namespace transforms (the NameReference transformer
+  # rewrites subjects to the referenced object's final name in every build
+  # topology), only by a hardcoded subject that matches nothing — a split
+  # build, a post-hoc replacement, or a hand-written reference.
+  # The skip-guard (no ServiceAccounts in the corpus at all → silent) keeps
+  # platform-managed fragments lintable: identities the platform provides
+  # cannot be validated against the corpus. Lint complete rendered deployment
+  # profiles for meaningful results. Namespace matching (verified with
+  # fixtures against the pinned v0.8.3): an explicit subject namespace must
+  # equal the ServiceAccount's namespace; a namespace-less RoleBinding
+  # subject matches only the binding's own namespace — the API default — so
+  # a same-named account in another namespace does not satisfy it; a
+  # namespace-less ClusterRoleBinding subject keeps name-only matching,
+  # because such a subject is invalid on apply and sa-subject-namespace
+  # reports it separately. A ServiceAccount with no namespace satisfies no
+  # explicit subject namespace (the namespace it is applied into is unknown)
+  # — conservative: the check fires; classify it in the report.
+  # CEL notes: besides the string-return and dyn() rules above, every map
+  # access on a possibly-absent key MUST be guarded by has() — a missing-key
+  # access is a CEL runtime error, and per the template's semantics an
+  # evaluation error fires on EVERY scoped object, not just the offending one.
+  - name: "sa-subject-exists"
+    description: "ServiceAccount subjects in role bindings must reference a ServiceAccount created by the linted manifests"
+    remediation: "Create the ServiceAccount in the same corpus (lint the full rendered deployment profile), fix the subject name or namespace, or remove the subject; platform-provided identities need explicit classification"
+    template: "cel-expression"
+    scope:
+      objectKinds:
+        - RoleBinding
+        - ClusterRoleBinding
+    params:
+      check: |
+        has(object.subjects)
+          && dyn(objects).exists(o, o.kind == "ServiceAccount")
+          && dyn(object.subjects).exists(s,
+               s.kind == "ServiceAccount"
+               && !dyn(objects).exists(o,
+                    o.kind == "ServiceAccount"
+                    && has(o.metadata)
+                    && o.metadata.name == s.name
+                    && (has(s.namespace)
+                        ? (has(o.metadata.namespace) && o.metadata.namespace == s.namespace)
+                        : (object.kind != "RoleBinding"
+                           || (has(object.metadata.namespace) && has(o.metadata.namespace) && o.metadata.namespace == object.metadata.namespace)))))
+          ? "ServiceAccount subject is not created by any manifest in this lint run — the binding grants nothing unless the identity exists elsewhere (platform-provided identities need classification)"
+          : ""

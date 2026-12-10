@@ -67,10 +67,13 @@ this repo enforces and how to work with it.
 | `ci-image.yml` | push to `main` and `v*` tags | Container image build |
 | `update-manifest-shas.yml` | daily cron + manual | Bump each ref to the tip of its branch, refresh vendored trees, open PR |
 | `tls-lint.yml`, `semgrep-tls.yml` | PR to `main`, `master`, `dev`, `odh`, `incubating`, `stable`, or `stable-2.x` | TLS-configuration static analysis |
+| `kube-linter.yml` | PR + push to `main` | Renders each shipped Kustomize profile (this operator's overlays and the vendored operand roots) and lints it with pinned kube-linter, one job per profile, plus a job for the custom-check fixtures; see [docs/kube-linter.md](docs/kube-linter.md) |
 
 **Run locally before pushing:** `make lint`, `make test`, and — if you touched
 reconciliation logic or manifests — `make test-integration` / `make test-e2e`
-against a local Kind cluster.
+against a local Kind cluster. If you touched anything under `config/` (including
+re-vendoring), run `make lint-manifests`; if you changed `.kube-linter.yaml`,
+also run `make lint-kube-linter-fixtures`.
 
 ## Testing
 

@@ -1,0 +1,133 @@
+# kube-linter: render every shipped Kustomize profile with pinned Kustomize
+# and lint it with pinned kube-linter, and run the custom-check fixtures
+# (see docs/kube-linter.md).
+#
+# The profile matrix comes from the "Manifest lint" section of the root
+# Makefile (make -s print-lint-profiles), so adding a profile touches only
+# the Makefile, never this file. None of the linted roots declares
+# helmCharts, so this workflow does not provision Helm.
+name: kube-linter
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    # Positive/negative controls for the custom CEL checks in
+    # .kube-linter.yaml. Without them, an edit that silences a custom check
+    # (an expression that always returns "") keeps every profile green.
+    name: kube-linter fixtures
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Run custom-check fixtures
+        run: make lint-kube-linter-fixtures
+  profiles:
+    # Discover the lint profiles from the registry so the workflow cannot
+    # drift from it: a profile added to the registry is linted by CI
+    # without a workflow edit, and a profile forgotten here cannot exist.
+    # Fails loudly on an empty registry rather than relying on the
+    # runner's empty-matrix behavior. One checkout plus make, no Go
+    # toolchain.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.profiles.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Discover lint profiles
+        id: profiles
+        run: |
+          profiles="$(make -s print-lint-profiles)"
+          if [ -z "$profiles" ]; then
+            echo 'no lint profiles in the registry' >&2
+            exit 1
+          fi
+          printf 'matrix=%s\n' "$(printf '%s\n' "$profiles" \
+            | jq -Rsc 'split("\n") | map(select(length > 0)) | {profile: .}')" \
+            >> "$GITHUB_OUTPUT"
+  kube-linter:
+    needs: profiles
+    # Pin the job name to the profile: GitHub derives the default matrix
+    # name from every matrix value, so any added key (or policy flag)
+    # would silently rename the check that branch protection requires.
+    name: kube-linter (${{ matrix.profile }})
+    runs-on: ubuntu-latest
+    strategy:
+      # Every profile reports its own status; one failure does not cancel
+      # the others. Branch protection must list each profile's job name
+      # (adding a profile also touches branch protection), and every job
+      # pays one cold `go run` toolchain start.
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.profiles.outputs.matrix) }}
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      # Findings fail CI. A per-profile advisory level is configured where
+      # the profile is (the target-specific KUBE_LINTER_FAIL_ON_FINDINGS
+      # override in the Makefile), so CI and local runs agree.
+      KUBE_LINTER_FAIL_ON_FINDINGS: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Lint with the toolchain go.mod declares; the second step is the
+      # fallback for a repository without go.mod (dead here, kept so the
+      # workflow stays in step with the rhai-kube-linter template). The
+      # engine pins GOTOOLCHAIN=auto on its own go run invocations, so a
+      # pinned module can still switch to the toolchain it requires even
+      # when setup-go exports GOTOOLCHAIN=local.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: hashFiles('go.mod') != ''
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: hashFiles('go.mod') == ''
+        with:
+          go-version: '1.27.0'
+      - name: Lint manifests
+        id: lint
+        env:
+          KUBE_LINTER_SARIF_DIR: ${{ runner.temp }}/kube-linter
+          # matrix.profile reaches the script only through the
+          # environment, never inline in run: the profile list comes
+          # from the PR-controlled registry, and inline expansion of it
+          # is a script-injection path (zizmor template-injection).
+          LINT_PROFILE: ${{ matrix.profile }}
+        run: |
+          # Profile names: lowercase alphanumeric segments with hyphens
+          # or underscores, optionally slash-separated, the shape the
+          # registry documents. A name that fails this is a registry
+          # bug, not a lint input.
+          [[ "$LINT_PROFILE" =~ ^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$ ]] || {
+            echo "invalid profile name: $LINT_PROFILE" >&2
+            exit 1
+          }
+          make "lint-manifests/$LINT_PROFILE"
+      - name: Upload kube-linter SARIF
+        # Fork pull requests run with a read-only GITHUB_TOKEN, so the
+        # upload would fail with a 403 after a green lint. The lint
+        # status still reports; only Code Scanning misses the fork's
+        # results.
+        if: ${{ !cancelled() && steps.lint.outputs.sarif-ready == 'true'
+          && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork) }}
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/kube-linter
