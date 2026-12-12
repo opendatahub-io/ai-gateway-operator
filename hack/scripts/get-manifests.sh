@@ -175,8 +175,8 @@ fetch_component() {
 # RHDS commits: https://github.com/red-hat-data-services/<repo_name>/commits/<branch>
 
 declare -A COMPONENTS=(
-    [batchgateway]="llm-d-batch-gateway-operator|config|main@db6baa82340d6961fb80fa60da0b9d1b7f3e94cf|rhoai-3.7-ea.1@cb33d3579ad00a5c31b4fcbd9afdb57d8189161b"
-    [maascontroller]="models-as-a-service|deployment/base/maas-controller|stable@7f3ecbee107f198b9640bb92db6168d72df9fe2e|rhoai-3.6@9a990882663264862627fbadabde54d837762ac2"
+    [batchgateway]="llm-d-batch-gateway-operator|config|main@068034df4afe11aac393d46fc7ffc48929bac190|rhoai-3.7-ea.1@0a2738fa731809c5a9f37ee117da730aff7844b8"
+    [maascontroller]="models-as-a-service|deployment/base/maas-controller|stable@20bfa85b99799bb7be65c20a62109d0dbfee0eb2|rhoai-3.6@9a990882663264862627fbadabde54d837762ac2"
     [aigatewaycontroller]="ai-gateway-controller|config/self|stable@c46a372efd2fdc625d6d1f73522e4c99841abb48|rhoai-3.6@71c105dfa25ba510aeb378e88159560eaf9d136d"
     [aigrid]="praxis-ai-grid-operator|deploy|main@674d3a5ff9204be4921044c5b95c593ef699565f|rhoai-3.6@c863e173049a921160843237b6b03818eaa12b1b"
 )
