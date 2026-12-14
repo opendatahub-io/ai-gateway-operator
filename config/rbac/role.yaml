@@ -24,6 +24,15 @@ rules:
   - watch
 - apiGroups:
   - ""
+  resourceNames:
+  - grid-operator-signals
+  - grid-operator-swim
+  resources:
+  - endpoints
+  verbs:
+  - delete
+- apiGroups:
+  - ""
   resources:
   - endpoints
   - pods
@@ -77,7 +86,22 @@ rules:
   - patch
 - apiGroups:
   - admissionregistration.k8s.io
+  resourceNames:
+  - grid-operator-endpointslice-cleanup
+  - grid-operator-protect-config
   resources:
+  - validatingadmissionpolicies
+  - validatingadmissionpolicybindings
+  verbs:
+  - delete
+  - get
+  - patch
+  - update
+- apiGroups:
+  - admissionregistration.k8s.io
+  resources:
+  - validatingadmissionpolicies
+  - validatingadmissionpolicybindings
   - validatingwebhookconfigurations
   verbs:
   - create
@@ -612,6 +636,23 @@ rules:
   - patch
   - update
   - watch
+- apiGroups:
+  - oauth.openshift.io
+  resources:
+  - oauthclients
+  verbs:
+  - create
+- apiGroups:
+  - oauth.openshift.io
+  resourceNames:
+  - maas-consumer-portal-models-as-a-service
+  resources:
+  - oauthclients
+  verbs:
+  - delete
+  - get
+  - patch
+  - update
 - apiGroups:
   - opentelemetry.io
   resources:

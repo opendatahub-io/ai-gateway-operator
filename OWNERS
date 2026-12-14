@@ -2,18 +2,28 @@ approvers:
   - chaitanya1731
   - jland-redhat
   - ishitasequeira
+  - mariusdanciu
+  - rpancham
   - jrhyness
   - somya-bhatnagar
   - pierDipi
   - bartoszmajsak
   - llm-d-team
+  - yu-teo
+  - dmytro-zaharnytskyi
+  - ryancham715
 
 reviewers:
   - chaitanya1731
   - jland-redhat
   - ishitasequeira
+  - mariusdanciu
+  - rpancham
   - jrhyness
   - somya-bhatnagar
   - pierDipi
   - bartoszmajsak
   - llm-d-team
+  - yu-teo
+  - dmytro-zaharnytskyi
+  - ryancham715

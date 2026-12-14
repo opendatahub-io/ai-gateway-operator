@@ -173,6 +173,10 @@ type Module struct {
 	maasTeardownAfter               func(time.Duration, func()) maasTeardownTimer
 	maasTeardownNow                 func() time.Time
 	maasTeardownTimeout             time.Duration
+
+	// apiReader reads past the manager cache, for one-off lookups that must not
+	// start an informer.
+	apiReader client.Reader
 }
 
 // NewModule creates a Module with one-shot computed state.

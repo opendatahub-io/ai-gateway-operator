@@ -105,6 +105,10 @@ import (
 // +kubebuilder:rbac:groups=grid.praxis.fast,resources=agenttoolproviders/status;gridnetworks/status;gridsites/status;inferenceproviders/status,verbs=get;patch
 // +kubebuilder:rbac:groups="",resources=serviceaccounts/token,resourceNames=grid-operator-metrics-scraper,verbs=create
 // +kubebuilder:rbac:urls=/metrics,verbs=get
+// Grid v0.3.2 openshift overlay applies these two cluster-scoped policies and their bindings.
+// list/watch/create cannot be limited by name; mutation is limited to the objects the overlay ships.
+// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,verbs=create;list;watch
+// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,resourceNames=grid-operator-endpointslice-cleanup;grid-operator-protect-config,verbs=get;update;patch;delete
 
 // ai-gateway-controller deployment - permissions to deploy its vendored manifests
 // (fetched by make get-manifests; do not edit config/manifests/aigatewaycontroller/
@@ -137,6 +141,7 @@ import (
 // Granted by the vendored Grid operator Roles.
 // +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=create;delete;get;list;update;watch
 // +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices/restricted,verbs=create
+// +kubebuilder:rbac:groups="",resources=endpoints,resourceNames=grid-operator-signals;grid-operator-swim,verbs=delete
 // +kubebuilder:rbac:groups="",resources=serviceaccounts/token,resourceNames=grid-operator-metrics-scraper,verbs=create
 // +kubebuilder:rbac:groups=extensions.istio.io,resources=wasmplugins,verbs=get
 // +kubebuilder:rbac:groups=extensions.kuadrant.io,resources=telemetrypolicies,verbs=create;delete;get;list;patch;watch
@@ -156,6 +161,8 @@ import (
 // +kubebuilder:rbac:groups=networking.istio.io,resources=envoyfilters,verbs=create;delete;get;list;patch;update;watch
 // +kubebuilder:rbac:groups=networking.istio.io,resources=serviceentries,verbs=create;delete;get;list;patch;update;watch
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=create;delete;get;list;patch;update;watch
+// +kubebuilder:rbac:groups=oauth.openshift.io,resources=oauthclients,verbs=create
+// +kubebuilder:rbac:groups=oauth.openshift.io,resources=oauthclients,resourceNames=maas-consumer-portal-models-as-a-service,verbs=delete;get;patch;update
 // +kubebuilder:rbac:groups=opentelemetry.io,resources=opentelemetrycollectors,verbs=create;delete;get;list;patch;watch
 // +kubebuilder:rbac:groups=operator.authorino.kuadrant.io,resources=authorinos,verbs=get;list;watch
 // +kubebuilder:rbac:groups=perses.dev,resources=persesdashboards;persesdatasources,verbs=create;delete;get;list;patch;watch
@@ -179,6 +186,7 @@ func NewReconciler(
 	if err != nil {
 		return err
 	}
+	m.apiReader = mgr.GetAPIReader()
 
 	r, err := reconciler.ReconcilerFor(mgr, &componentApi.AIGateway{}).
 		Owns(&corev1.ConfigMap{}).
@@ -249,6 +257,8 @@ func NewReconciler(
 			deploy.WithCache(),
 			deploy.WithApplyOrder(),
 		)).
+		// After deploy, so a failed upgrade keeps the old scrape configuration.
+		WithAction(m.deleteLegacyMaasControllerPodMonitor).
 		WithAction(deployments.NewAction()).
 		WithAction(m.reportSubModuleStatus).
 		WithAction(m.overWriteCondition).
