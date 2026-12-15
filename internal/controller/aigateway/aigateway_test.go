@@ -185,6 +185,20 @@ func TestInitializeManaged(t *testing.T) {
 	g.Expect(rr.Manifests[0].ContextDir).To(Equal("batchgateway"))
 }
 
+func TestInitializeMeteringManaged(t *testing.T) {
+	g := NewWithT(t)
+
+	m := newTestModule(t)
+	obj := newTestAIGateway()
+	obj.Spec.Metering.ManagementState = "Managed"
+	rr := newTestRR(obj)
+
+	g.Expect(m.initialize(context.Background(), rr)).To(Succeed())
+	g.Expect(rr.Manifests).To(HaveLen(1))
+	g.Expect(rr.Manifests[0].ContextDir).To(Equal("metering"))
+	g.Expect(rr.Manifests[0].SourcePath).To(Equal("default"))
+}
+
 func TestInitializeRemoved(t *testing.T) {
 	g := NewWithT(t)
 
