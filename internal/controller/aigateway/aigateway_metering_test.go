@@ -63,6 +63,38 @@ func TestOverWriteConditionMeteringOnlyReusesMeteringReady(t *testing.T) {
 		To(Equal(metav1.ConditionFalse))
 }
 
+// Metering is opt-in and off the data path: sharing the AIGateway with managed
+// MaaS, an unavailable metering deployment must not gate the aggregate
+// DeploymentsAvailable — only its own MeteringReady condition. The aggregate
+// stays owned by the deployments action.
+func TestReportSubModuleStatus_MeteringUnreadyDoesNotGateAggregate(t *testing.T) {
+	g := NewWithT(t)
+
+	m := newTestModuleWithNamespace(t, "opendatahub")
+	obj := newTestAIGateway()
+	obj.Spec.ModelsAsAService.ManagementState = managedState
+	obj.Spec.Metering.ManagementState = managedState
+	// MaaS deployments ready; the metering Deployment is absent.
+	rr := newSubModuleRR(t, obj,
+		readyDeploy(maasControllerDeploymentName, "opendatahub"),
+		readyDeploy(aiGatewayControllerDeploymentName, "opendatahub"),
+	)
+
+	g.Expect(m.reportSubModuleStatus(context.Background(), rr)).To(Succeed())
+
+	g.Expect(rr.Conditions.GetCondition(status.ConditionModelsAsAServiceReady).Status).
+		To(Equal(metav1.ConditionTrue))
+	mr := rr.Conditions.GetCondition(status.ConditionMeteringReady)
+	g.Expect(mr).NotTo(BeNil())
+	g.Expect(mr.Status).To(Equal(metav1.ConditionFalse))
+	g.Expect(mr.Reason).To(Equal(status.SubModuleNotReadyReason))
+	// The manager pre-creates the dependent with an empty status: metering must
+	// not have marked it False.
+	da := rr.Conditions.GetCondition(status.ConditionDeploymentsAvailable)
+	g.Expect(da).NotTo(BeNil())
+	g.Expect(da.Status).NotTo(Equal(metav1.ConditionFalse))
+}
+
 // With no pinned metering resources (Metering Removed) the action must not
 // create or relabel a namespace.
 func TestSetMeteringNamespaceSkipsWithoutMeteringResources(t *testing.T) {

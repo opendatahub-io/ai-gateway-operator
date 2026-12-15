@@ -806,15 +806,12 @@ func (m *Module) reportSubModuleStatus(ctx context.Context, rr *odhtypes.Reconci
 				conditions.WithMessage("metering is Managed and the deployment is available"),
 			)
 		} else {
+			// Metering is an opt-in, off-the-data-path sub-component: it does
+			// not gate the aggregate DeploymentsAvailable/Ready, only its own
+			// condition. shortcut: gate Ready on metering once it is GA and
+			// enabled by default.
 			rr.Conditions.MarkFalse(
 				status.ConditionMeteringReady,
-				conditions.WithReason(status.SubModuleNotReadyReason),
-				conditions.WithMessage("metering is Managed but the deployment is not yet available"),
-			)
-			// Surface unavailable metering in the aggregate availability so the
-			// AIGateway does not report Ready while metering is down.
-			rr.Conditions.MarkFalse(
-				status.ConditionDeploymentsAvailable,
 				conditions.WithReason(status.SubModuleNotReadyReason),
 				conditions.WithMessage("metering is Managed but the deployment is not yet available"),
 			)
