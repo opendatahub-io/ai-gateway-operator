@@ -22,6 +22,7 @@ const (
 	aiGatewayControllerDeploymentName      = "ai-gateway-controller"
 	batchGatewayOperatorDeploymentName     = "llm-d-batch-gateway-operator"
 	aiGridOperatorDeploymentName           = "grid-operator"
+	meteringServiceDeploymentName          = "metering-service"
 	maasTeardownRequestedKey               = "maas.opendatahub.io/teardown-requested"
 	maasTeardownCompletedKey               = "maas.opendatahub.io/teardown-completed"
 	maasCRDComponentLabelKey               = "app.kubernetes.io/component"
@@ -149,6 +150,16 @@ func (m *Module) maasTeardownCompleted(ctx context.Context, cli client.Client) (
 // about the AIGateway spec changed, completion is signaled out-of-band via the
 // maas-controller Deployment's own annotation - so the default predicate alone would
 // never consider either bundle's resources eligible for collection.
+// meteringGCPredicate limits the infrastructure-namespace garbage collection
+// pass to Metering Service resources, so it never considers resources owned by
+// another controller in the shared infrastructure namespace.
+func meteringGCPredicate(rr *odhtypes.ReconciliationRequest, obj unstructured.Unstructured) (bool, error) {
+	if obj.GetLabels()["app.kubernetes.io/name"] != meteringServiceDeploymentName {
+		return false, nil
+	}
+	return gc.DefaultObjectPredicate(rr, obj)
+}
+
 func (m *Module) maasAwareGCPredicate(rr *odhtypes.ReconciliationRequest, obj unstructured.Unstructured) (bool, error) {
 	// Never GC grid CRDs: deleting one cascades to every grid custom resource.
 	if obj.GroupVersionKind() == gvk.CustomResourceDefinition && strings.HasSuffix(obj.GetName(), aiGridCRDSuffix) {
