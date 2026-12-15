@@ -10,6 +10,7 @@ const (
 	ConditionModelsAsAServiceReady = "ModelsAsAServiceReady"
 	ConditionBatchGatewayReady     = "BatchGatewayReady"
 	ConditionAIGridReady           = "AIGridReady"
+	ConditionMeteringReady         = "MeteringReady"
 
 	// NoSubModuleManagedReason is set on DeploymentsAvailable when all sub-modules are Removed
 	NoSubModuleManagedReason = "NoSubModuleManaged"
