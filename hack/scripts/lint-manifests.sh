@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Generic single-profile manifest lint engine for kube-linter.
 #
+# Copied from the rhai-kube-linter skill's lint-manifests.sh.tmpl:
+# https://github.com/red-hat-data-services/rhoai-guardrail-skills/blob/b48118329104bc2d2f4707dd0dd8dbc884e402d6/.agents/skills/rhai-kube-linter/templates/lint-manifests.sh.tmpl
+# Only the config path, the kube-linter pin, the repository-root path and
+# the profile-registry paragraph differ. To update, re-copy the template
+# and re-apply those four.
+#
 # usage: lint-manifests.sh <profile> <entry-file> <renderer-module> [renderer args...]
 #
 # One invocation lints exactly one profile: the renderer's manifest output
