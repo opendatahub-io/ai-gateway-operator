@@ -2,6 +2,8 @@ approvers:
   - chaitanya1731
   - jland-redhat
   - ishitasequeira
+  - mariusdanciu
+  - rpancham
   - jrhyness
   - somya-bhatnagar
   - pierDipi
@@ -15,6 +17,8 @@ reviewers:
   - chaitanya1731
   - jland-redhat
   - ishitasequeira
+  - mariusdanciu
+  - rpancham
   - jrhyness
   - somya-bhatnagar
   - pierDipi
