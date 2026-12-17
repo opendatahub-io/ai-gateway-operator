@@ -1,0 +1,21 @@
+# Metrics serving certificate, issued by the CA issuer configured in
+# params.env (ISSUER_REF_*) into the Secret the base Deployment mounts.
+# The namespace segment of the names is filled from the shared
+# ai-gateway-controller-parameters ConfigMap by replacements in
+# kustomization.yaml.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ai-gateway-controller-metrics
+spec:
+  commonName: ai-gateway-controller-metrics.opendatahub.svc
+  dnsNames:
+    - ai-gateway-controller-metrics.opendatahub.svc
+    - ai-gateway-controller-metrics.opendatahub.svc.cluster.local
+  duration: 8760h  # 1 year
+  renewBefore: 720h  # 30 days
+  issuerRef:
+    name: opendatahub-ca-issuer
+    kind: ClusterIssuer
+    group: cert-manager.io
+  secretName: ai-gateway-controller-metrics-tls
