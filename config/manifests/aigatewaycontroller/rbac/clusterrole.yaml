@@ -193,13 +193,6 @@ rules:
 - apiGroups: ["gateway.networking.k8s.io"]
   resources: ["gateways"]
   verbs: ["get", "list", "watch"]
-# The consumer portal resolves the external gateway hostname for its OIDC
-# callback from the OpenShift Route that fronts the Gateway in the ClusterIP +
-# Route gateway pattern. Routes are discovered by listing the Gateway
-# namespace and matching backend identity, not by name; read-only.
-- apiGroups: ["route.openshift.io"]
-  resources: ["routes"]
-  verbs: ["get", "list"]
 - apiGroups: ["networking.istio.io"]
   resources: ["serviceentries"]
   verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -215,24 +208,6 @@ rules:
 # destinationrules already covered above (full CRUD, needed for the
 # vendored overlay's own DestinationRule), so no separate mirror rule is
 # needed here.
-# OpenShift sign-in for the consumer portal (default AITenant without
-# spec.oidc): the controller registers the auth proxy as an OpenShift OAuth
-# client, with the Gateway callback as its redirect URI, and reads the cluster
-# authentication type to know whether the OpenShift OAuth server exists.
-# OAuthClients are cluster-scoped identity trust objects, so the grant is kept
-# to the portal's own client: RBAC cannot scope create by name, but every other
-# verb is limited to the default tenant's client, and nothing lists or watches
-# OAuthClients.
-- apiGroups: ["oauth.openshift.io"]
-  resources: ["oauthclients"]
-  verbs: ["create"]
-- apiGroups: ["oauth.openshift.io"]
-  resources: ["oauthclients"]
-  resourceNames: ["maas-consumer-portal-models-as-a-service"]
-  verbs: ["get", "update", "patch", "delete"]
-- apiGroups: ["config.openshift.io"]
-  resources: ["authentications"]
-  verbs: ["get", "list", "watch"]
 # Metrics endpoint authentication and authorization (FilterProvider).
 # Required when --metrics-secure=true so the controller can validate
 # bearer tokens and check RBAC for /metrics access.

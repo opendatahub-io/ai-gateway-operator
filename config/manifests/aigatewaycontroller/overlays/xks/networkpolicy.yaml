@@ -1,0 +1,17 @@
+# Ingress isolation for the controller pods on xKS: kubelet health probes
+# only. Metrics stay network-closed; add an ingress rule for TCP 8443 if
+# scraping is needed (see README.md).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-gateway-controller-xks-ingress
+spec:
+  podSelector:
+    matchLabels:
+      control-plane: ai-gateway-controller
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8081
