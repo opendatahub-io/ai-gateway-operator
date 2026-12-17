@@ -18,7 +18,10 @@ data:
 
     renewal:
       interval: 15s
-      reconcileInterval: 10s
+      batchSize: 100
+
+    reconcile:
+      interval: 10s
       batchSize: 100
 
     catalog:
