@@ -39,7 +39,8 @@ module-pinned `go run`. No root declares `helmCharts`, so no Helm is needed.
 ## Scope
 
 This is a module operator: opendatahub-operator deploys its overlay, and the
-operator deploys the vendored operand roots under `config/manifests/`.
+operator deploys the operand roots under `config/manifests/`: four vendored
+components and the metering service, which is maintained in this repository.
 
 | Profile | Root | Deployed by (provenance) | Findings |
 |---|---|---|---|
@@ -51,12 +52,17 @@ operator deploys the vendored operand roots under `config/manifests/`.
 | `batchgateway-base` | `config/manifests/batchgateway/base` | `batchMI` | advisory |
 | `aigrid-crds` | `config/manifests/aigrid/crds` | `aiGridMI` | strict |
 | `aigrid-openshift` | `config/manifests/aigrid/overlays/openshift` | `aiGridOperatorMI` | advisory |
+| `metering-default` | `config/manifests/metering/default` | `meteringMI` (ODH) | strict |
+| `metering-rhoai` | `config/manifests/metering/overlays/rhoai` | `meteringMI` (applications namespace `redhat-ods-applications`) | strict |
 
 Vendored sources (`hack/scripts/get-manifests.sh` `COMPONENTS`, ODH refs):
-ai-gateway-controller `stable@b1c839e5`, models-as-a-service
-`stable@a63061df`, llm-d-batch-gateway-operator `main@db6baa82`,
+ai-gateway-controller `stable@d4224ee0`, models-as-a-service
+`stable@20bfa85b`, llm-d-batch-gateway-operator `main@068034df`,
 praxis-ai-grid-operator `main@674d3a5f`. The operand trees are rewritten by
 `make get-manifests`, so their findings are fixed upstream and re-vendored.
+The metering manifests are not vendored: `make get-manifests` leaves them
+alone and findings are fixed here, which is why both metering profiles are
+strict.
 
 ### Covered files
 
@@ -111,7 +117,7 @@ Classified from the final lint of each profile (kube-linter v0.8.3).
 |---|---|---|---|---|
 | ai-gateway-operator-* | `access-to-create-pods` | ClusterRoleBinding `ai-gateway-manager-rolebinding` | Expected requirement: creates operand Deployments, StatefulSets, Jobs and CronJobs | Annotation (below) |
 | ai-gateway-operator-* | `access-to-secrets` | same | Expected requirement: `manager-role` must hold the operand ClusterRoles' secrets verbs (RBAC escalation rules) | Annotation (below) |
-| ai-gateway-operator-* | `non-isolated-pod` | Deployment `ai-gateway-operator` | Rendering limit on DSCI-managed clusters: isolated at runtime by the default NetworkPolicy opendatahub-operator applies to the applications namespace, which this repo does not ship. Observed issue on xKS, where that policy does not exist | Annotation (below); xKS gap recorded under coverage limits |
+| ai-gateway-operator-* | `non-isolated-pod` | Deployment `ai-gateway-operator` | Rendering limit on DSCI-managed clusters: isolated at runtime by the default NetworkPolicy opendatahub-operator applies to the applications namespace, which this repo does not ship. Observed issue on xKS, where that policy does not exist | Annotation (below) until RHAI-154588 ships the operator's own policy; xKS gap recorded under coverage limits |
 | ai-gateway-operator-* | `unset-cpu-requirements`, `unset-memory-requirements` | init container `copy-manifests` | Observed issue: no resources | Fixed: resources added |
 | aigatewaycontroller-default | `access-to-create-pods`, `access-to-secrets` | ClusterRoleBinding `ai-gateway-controller-rolebinding` | Expected requirement | Advisory; annotated upstream by opendatahub-io/ai-gateway-controller#292 (RHAI-138192) |
 | maascontroller-default, -xks | `access-to-create-pods`, `access-to-secrets` | ClusterRoleBinding `maas-controller-rolebinding` | Expected requirement (unconfirmed upstream) | Advisory; RHAI-138211 |
@@ -125,19 +131,23 @@ Classified from the final lint of each profile (kube-linter v0.8.3).
 | aigrid-openshift | `unset-cpu-requirements`, `unset-memory-requirements` | Deployment `grid-operator`, container `operator` | Observed issue: no resources | Advisory; upstream follow-up |
 | aigrid-openshift | `dangling-networkpolicypeer-podselector` | NetworkPolicy `grid-operator` | Observed issue: peer selects `app.kubernetes.io/component=helm-test` pods that do not ship | Advisory; upstream follow-up |
 
+`aigrid-crds`, `metering-default` and `metering-rhoai` have no findings.
+
 ## Fixes in this change
 
 - `config/manager/manager.yaml`: `copy-manifests` init container gets the
   manager container's requests/limits, so the pod's effective request and
   limit (the larger of init and app containers) do not change.
 
-No NetworkPolicy is added for the operator pod. On DSCI-managed clusters it
-is already isolated at runtime (see the `non-isolated-pod` exception), and
-NetworkPolicies are additive: a policy shipped here could only admit more
-traffic than the platform's default policy, never less. On xKS no default
-policy exists, so a policy shipped here would be the pod's only one, and one
-written for the OpenShift monitoring namespaces would cut off metrics there.
-Both platforms render the same overlay; see coverage limits.
+No NetworkPolicy is added for the operator pod in this change; that work is
+tracked in RHAI-154588. Until it lands, the `non-isolated-pod` exception
+stands in: on DSCI-managed clusters the platform's default policy isolates
+the pod at runtime. The policy needs its own design, because xKS has no
+default policy and renders the same overlay as RHOAI: a policy written for
+the OpenShift monitoring namespaces would be the pod's only one there and
+would cut off metrics. See coverage limits.
+[ODH-ADR-Operator-0016](https://github.com/opendatahub-io/architecture-decision-records/blob/main/architecture-decision-records/operator/ODH-ADR-Operator-0016-networkpolicy-platform-contract.md)
+(Draft) expects each module bundle to ship a policy for its own operator pod.
 
 ## Exceptions
 
@@ -147,7 +157,7 @@ Object-level annotations only; every check stays enabled for all other objects.
 |---|---|---|---|
 | ClusterRoleBinding `manager-rolebinding` (`config/rbac/role_binding.yaml`; hand-maintained, `make manifests` regenerates only `role.yaml`) | `access-to-create-pods` | Creates operand Deployments, StatefulSets, Jobs and CronJobs | Delete the annotation if `manager-role` stops granting those creates |
 | same | `access-to-secrets` | Holds the union of the operand ClusterRoles' secrets verbs | Delete the annotation if the operand roles stop granting secrets access |
-| Deployment `operator` (patch in `config/manifests/ai-gateway-operator/base/kustomization.yaml`, so only the ODH overlays carry it; `config/default` does not) | `non-isolated-pod` | On DSCI-managed clusters the operator runs in the DSCI applications namespace (`ODH_MODULE_OPERATOR_APPLICATIONS_NAMESPACE` is its own namespace), where opendatahub-operator's DSCI controller applies a default ingress NetworkPolicy that selects it (`ReconcileDefaultNetworkPolicy`, `internal/controller/dscinitialization/utils.go`; checked at `543d84ee` and at main `2c232a93`). It admits ODH-owned namespaces (the DSCI monitoring namespace among them), `openshift-monitoring`, the `monitoring` and `ingress` policy groups, `openshift-host-network` and `openshift-cluster-observability-operator`. Not true on xKS: see coverage limits | Delete the patch once xKS has its own overlay or the operator ships a policy that suits both, or if the DSCI default policy goes away |
+| Deployment `operator` (patch in `config/manifests/ai-gateway-operator/base/kustomization.yaml`, so only the ODH overlays carry it; `config/default` does not) | `non-isolated-pod` | On DSCI-managed clusters the operator runs in the DSCI applications namespace (`ODH_MODULE_OPERATOR_APPLICATIONS_NAMESPACE` is its own namespace), where opendatahub-operator's DSCI controller applies a default ingress NetworkPolicy that selects it (`ReconcileDefaultNetworkPolicy`, `internal/controller/dscinitialization/utils.go`; checked at `543d84ee` and at main `2c232a93`). It admits ODH-owned namespaces (the DSCI monitoring namespace among them), `openshift-monitoring`, the `monitoring` and `ingress` policy groups, `openshift-host-network` and `openshift-cluster-observability-operator`. Not true on xKS: see coverage limits | Delete the patch when RHAI-154588 ships the operator's own NetworkPolicy, or if the DSCI default policy goes away |
 
 Advisory profiles (target-specific `KUBE_LINTER_FAIL_ON_FINDINGS = false` in
 the Makefile): `aigatewaycontroller-default`, `maascontroller-default`,
@@ -195,7 +205,7 @@ strict: use it to see what re-arming a profile would break.
   annotation hides that finding, because xKS renders `overlays/rhoai`, the
   same overlay as RHOAI. Closing it needs an xKS-specific overlay (a change to
   `sourcePathByPlatform` in opendatahub-operator) or a policy designed for
-  both platforms; no issue is filed yet.
+  both platforms; tracked in RHAI-154588.
 - `sa-subject-exists` skips a corpus with no ServiceAccounts (only
   `aigrid-crds`, which has no bindings).
 - Custom-check gaps inherited from the baseline (no current profile hits any
@@ -219,7 +229,7 @@ strict: use it to see what re-arming a profile would break.
   that silences a custom check fails CI instead of leaving every profile green.
 - The matrix discovers the profiles from `make print-lint-profiles` and runs
   `make lint-manifests/<profile>` per job with
-  `KUBE_LINTER_FAIL_ON_FINDINGS=true`. Findings fail the three strict
+  `KUBE_LINTER_FAIL_ON_FINDINGS=true`. Findings fail the five strict
   profiles' jobs; the five advisory profiles keep their Makefile override and
   fail only on render or lint errors.
 
@@ -235,6 +245,8 @@ kube-linter (maascontroller-xks)
 kube-linter (batchgateway-base)
 kube-linter (aigrid-crds)
 kube-linter (aigrid-openshift)
+kube-linter (metering-default)
+kube-linter (metering-rhoai)
 ```
 
 Adding a profile to the Makefile adds a job, which branch protection must then
@@ -276,6 +288,8 @@ kube-linter: WARNING [maascontroller-xks] 6 finding(s)
 kube-linter: WARNING [batchgateway-base] 4 finding(s)
 kube-linter: [aigrid-crds] clean
 kube-linter: WARNING [aigrid-openshift] 7 finding(s)
+kube-linter: [metering-default] clean
+kube-linter: [metering-rhoai] clean
 exit 0
 ```
 
@@ -289,6 +303,7 @@ Fault injection against the onboarded lane:
 | `allowPrivilegeEscalation: true` on the operator's `manager` container | ai-gateway-operator-odh (strict) | fails: `privilege-escalation-container` |
 | `:latest` operator image in `params.env` | ai-gateway-operator-rhoai (strict) | fails: `latest-tag` on both containers |
 | `non-isolated-pod` annotation patch removed | ai-gateway-operator-rhoai (strict) | fails: `non-isolated-pod` |
+| `allowPrivilegeEscalation: true` on the `metering-service` container | metering-default (strict) | fails: `privilege-escalation-container` |
 | `manager-role` gains `create` on `pods` | ai-gateway-operator-odh (strict) | clean: the binding's annotation hides it (see coverage limits) |
 | kustomization lists a missing file | batchgateway-base (advisory) | fails: render failed |
 | `allowPrivilegeEscalation: true` in a vendored operand | aigatewaycontroller-default (advisory) | warns, passes (see coverage limits) |

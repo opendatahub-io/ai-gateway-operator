@@ -148,7 +148,9 @@ LINT_PROFILES := \
 	maascontroller-xks \
 	batchgateway-base \
 	aigrid-crds \
-	aigrid-openshift
+	aigrid-openshift \
+	metering-default \
+	metering-rhoai
 
 .PHONY: lint-manifests print-lint-profiles lint-kube-linter-fixtures $(addprefix lint-manifests/,$(LINT_PROFILES))
 
@@ -233,6 +235,24 @@ lint-manifests/aigrid-openshift:
 	  config/manifests/aigrid/overlays/openshift/kustomization.yaml \
 	  $(LINT_KUSTOMIZE) build --enable-helm \
 	  config/manifests/aigrid/overlays/openshift
+
+# Metering service (meteringMI). Unlike the operands above, these manifests
+# are maintained in this repository (make get-manifests does not touch
+# them), so both profiles are strict: fix a finding here.
+
+# SourcePath "default" (ODH).
+lint-manifests/metering-default:
+	bash ./hack/scripts/lint-manifests.sh metering-default \
+	  config/manifests/metering/default/kustomization.yaml \
+	  $(LINT_KUSTOMIZE) build --enable-helm \
+	  config/manifests/metering/default
+
+# SourcePath "overlays/rhoai" (applications namespace redhat-ods-applications).
+lint-manifests/metering-rhoai:
+	bash ./hack/scripts/lint-manifests.sh metering-rhoai \
+	  config/manifests/metering/overlays/rhoai/kustomization.yaml \
+	  $(LINT_KUSTOMIZE) build --enable-helm \
+	  config/manifests/metering/overlays/rhoai
 
 lint-manifests: ## Lint every kube-linter manifest profile (all run; fails afterwards).
 	@failed=0; for profile in $(LINT_PROFILES); do \

@@ -8,7 +8,7 @@
 #
 # Adapted against the renders of every profile in the Makefile's
 # "Manifest lint" section (this operator's ODH/RHOAI overlays plus the
-# vendored operand roots it deploys). Every addition, omission, and
+# operand roots it deploys). Every addition, omission, and
 # customization below carries its evidence and re-arm path. The category
 # comments are the baseline's policy intentions, not proof of CIS/RHAI
 # compliance. Validated against kube-linter v0.8.3
