@@ -176,6 +176,7 @@ type Module struct {
 	version                         componentApi.SemVer
 	batchGatewayManifestInfo        odhtypes.ManifestInfo
 	maasManifestInfo                odhtypes.ManifestInfo
+	maasParamsMI                    odhtypes.ManifestInfo
 	aiGatewayControllerManifestInfo odhtypes.ManifestInfo
 	aiGatewayControllerParamsMI     odhtypes.ManifestInfo
 	aiGridManifestInfo              odhtypes.ManifestInfo
@@ -214,8 +215,37 @@ func NewModule(cfg *moduleconfig.Config) (*Module, error) {
 		SourcePath: maasSourcePath,
 	}
 
-	if err := odhdeploy.ApplyParams(maasMI.String(), "params.env", maasImageParamMap, nil); err != nil {
-		return nil, fmt.Errorf("failed to update images on path %s: %w", maasMI, err)
+	// params.env lives in the default root and is shared by both variants:
+	// the XKS overlay inherits it via a merge generator, so image overrides
+	// always target the default path regardless of the rendered variant.
+	maasParamsMI := odhtypes.ManifestInfo{
+		Path:       cfg.ManifestsPath,
+		ContextDir: "maascontroller",
+		SourcePath: "default",
+	}
+
+	if err := odhdeploy.ApplyParams(maasParamsMI.String(), "params.env", maasImageParamMap, nil); err != nil {
+		return nil, fmt.Errorf("failed to update images on path %s: %w", maasParamsMI, err)
+	}
+
+	// On XKS the cert-manager issuer ref and the gateway namespace are
+	// xKS-only params, merged into the base's maas-parameters ConfigMap. The
+	// gateway namespace follows the applications namespace (the params
+	// default is RHOAI-specific); the issuer defaults mirror kserve's module.
+	if cfg.PlatformType == string(cluster.XKS) {
+		if err := odhdeploy.ApplyParams(
+			maasMI.String(),
+			"params.env",
+			nil,
+			map[string]string{
+				"ISSUER_REF_NAME":   certmanager.DefaultBootstrapConfig().CAIssuerName,
+				"ISSUER_REF_KIND":   env.GetOrDefault(certmanager.EnvIssuerRefKind, certmanager.DefaultIssuerRefKind),
+				"ISSUER_REF_GROUP":  defaultIssuerRefGroup,
+				"gateway-namespace": cfg.ApplicationsNamespace,
+			},
+		); err != nil {
+			return nil, fmt.Errorf("failed to update maas xKS params.env: %w", err)
+		}
 	}
 
 	aiGatewayControllerSourcePath := "default"
@@ -247,13 +277,8 @@ func NewModule(cfg *moduleconfig.Config) (*Module, error) {
 	// like kserve's module (buildCertManagerParams), write the issuer ref
 	// into the overlay's params.env.
 	if cfg.PlatformType == string(cluster.XKS) {
-		xksParamsMI := odhtypes.ManifestInfo{
-			Path:       cfg.ManifestsPath,
-			ContextDir: "aigatewaycontroller",
-			SourcePath: "overlays/xks",
-		}
 		if err := odhdeploy.ApplyParams(
-			xksParamsMI.String(),
+			aiGatewayControllerMI.String(),
 			"params.env",
 			nil,
 			map[string]string{
@@ -312,6 +337,7 @@ func NewModule(cfg *moduleconfig.Config) (*Module, error) {
 		version:                         v,
 		batchGatewayManifestInfo:        batchMI,
 		maasManifestInfo:                maasMI,
+		maasParamsMI:                    maasParamsMI,
 		aiGatewayControllerManifestInfo: aiGatewayControllerMI,
 		aiGatewayControllerParamsMI:     aiGatewayControllerParamsMI,
 		aiGridManifestInfo:              aiGridMI,
@@ -388,8 +414,10 @@ func (m *Module) initialize(ctx context.Context, rr *odhtypes.ReconciliationRequ
 			params["monitoring-namespace"] = monitoringNamespace
 		}
 
+		// params.env lives in the default root and is inherited by the XKS
+		// overlay, so overrides target that path for both variants.
 		if err := odhdeploy.ApplyParams(
-			m.maasManifestInfo.String(),
+			m.maasParamsMI.String(),
 			"params.env",
 			nil,
 			params,
