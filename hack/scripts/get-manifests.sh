@@ -179,6 +179,10 @@ declare -A COMPONENTS=(
     [maascontroller]="models-as-a-service|deployment/base/maas-controller|stable@20bfa85b99799bb7be65c20a62109d0dbfee0eb2|rhoai-3.6@9a990882663264862627fbadabde54d837762ac2"
     [aigatewaycontroller]="ai-gateway-controller|config/self|stable@57f3f36199720aaba99854ee0487b5b81e0777a2|rhoai-3.6@71c105dfa25ba510aeb378e88159560eaf9d136d"
     [aigrid]="praxis-ai-grid-operator|deploy|main@674d3a5ff9204be4921044c5b95c593ef699565f|rhoai-3.6@c863e173049a921160843237b6b03818eaa12b1b"
+    # The metering service is developed in redhat-et/pricetag-metering and
+    # synced here. Pinned to the sync merge commit that carries the deploy/
+    # tree; re-pin to the `v2` tip once that sync PR merges.
+    [metering-service]="ai-metering-service|deploy|v2@c2fbcfdf03315a88b95559187a6fdca126f0a34b|v2@c2fbcfdf03315a88b95559187a6fdca126f0a34b"
 )
 
 for component_name in "${!COMPONENTS[@]}"; do

@@ -2,7 +2,6 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: metering-service
-  namespace: odh-ai-gateway-infra
   labels:
     app.kubernetes.io/name: metering-service
     monitoring.opendatahub.io/scrape: "true"

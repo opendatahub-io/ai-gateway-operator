@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The service's own manifests. Namespace and the real image are supplied by
+# the consumer (the AI Gateway Operator), which vendors this tree at a pinned
+# commit and renders it per install — the same arrangement praxis-extproc
+# uses with ai-gateway-controller.
+resources:
+  - instance
+  - config
+
+images:
+  - name: metering-service
+    newName: metering-service
+    newTag: dev

@@ -1,0 +1,75 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: metering-service
+  labels:
+    app.kubernetes.io/name: metering-service
+    app.kubernetes.io/component: metering
+    app.kubernetes.io/part-of: ai-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: metering-service
+  policyTypes:
+    - Ingress
+  ingress:
+    # The gateway namespace. Every tenant gets its own Gateway, and all of
+    # them land in the namespace the AITenant publishes in status.gatewayRef —
+    # controller-configured, openshift-ingress by default. Selecting by
+    # namespace plus pod label therefore covers all tenants without
+    # enumerating gateway names, which would go stale as tenants are added.
+    #
+    # Two callers live there:
+    #   - the gateway data plane, which serves the management and /my APIs
+    #   - the usage collector, which posts the CloudEvent ingest directly
+    #     rather than through the gateway, so a gateway-only allowlist would
+    #     silently stop metering.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-ingress
+          podSelector:
+            matchLabels:
+              gateway.istio.io/managed: istio.io-gateway-controller
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-ingress
+          podSelector:
+            matchLabels:
+              app: payload-processing
+      ports:
+        - protocol: TCP
+          port: 8080
+
+    # Prometheus. /metrics shares the API port, so at the network layer a
+    # scrape is indistinguishable from an API call; the namespace is what makes
+    # this a scrape allowlist.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-monitoring
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-user-workload-monitoring
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: opendatahub
+      ports:
+        - protocol: TCP
+          port: 8080
+
+    # Kubelet probes reach /health from the node, not from a namespace, so the
+    # peers above do not cover them. On a CNI that applies policy to node→pod
+    # traffic (OVN-Kubernetes does), liveness and readiness fail unless the
+    # node range is allowed too. Uncomment and set the cluster's node subnet —
+    # it is cluster-specific and cannot be assumed here:
+    #
+    # - from:
+    #     - ipBlock:
+    #         cidr: <node-subnet-cidr>
+    #   ports:
+    #     - protocol: TCP
+    #       port: 8080
+    #
+    # The alternative is to serve /health and /metrics on their own port,
+    # leaving 8080 strictly peer-scoped.
