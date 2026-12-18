@@ -1,0 +1,36 @@
+# sa-subject-namespace negative control: must stay SILENT.
+# ClusterRoleBinding subject carries its namespace; a RoleBinding subject
+# without one is valid (it defaults to the binding's namespace) and is out
+# of the check's scope.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: worker
+  namespace: team-a
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ok-sa-namespace
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- kind: ServiceAccount
+  name: worker
+  namespace: team-a
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ok-rolebinding-default-namespace
+  namespace: team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: some-role
+subjects:
+- kind: ServiceAccount
+  name: worker

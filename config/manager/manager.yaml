@@ -52,6 +52,17 @@ spec:
         image: controller:latest
         imagePullPolicy: Always
         command: ["cp", "-r", "/manifests/.", "/opt/manifests/"]
+        # Same values as the manager container below. Init containers run
+        # before the app containers, so the pod's effective request/limit is
+        # the larger of the two: keeping these equal to (never above) the
+        # manager's leaves the pod's scheduling and quota footprint unchanged.
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 10m
+            memory: 128Mi
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
