@@ -60,7 +60,7 @@ jobs:
           title: "chore: update manifest commit SHAs"
           labels: auto-bump-manifests
           body: |
-            This PR bumps the `<branch>@<sha>` refs in `hack/scripts/get-manifests.sh` to the tip of each ref's branch (ODH refs on `opendatahub-io`, RHDS refs on `red-hat-data-services`) and refreshes the vendored trees under `config/manifests/` from the ODH refs.
+            This PR bumps the `<branch>@<sha>` refs in `hack/scripts/get-manifests.sh` to the tip of each ref's branch (ODH refs on `opendatahub-io`, RHDS refs on `red-hat-data-services`) and refreshes the vendored trees under `config/manifests/` from the ODH refs. Branch names are never changed by this run; use the "Roll RHDS Release Refs" workflow to move refs to a new release branch.
 
             Image builds `COPY` those vendored trees (downstream cannot fetch GitHub at build time). RHDS refs are recorded but not used for packaging yet.
             ${{ steps.update-shas.outputs.fetch-failed == 'true' && format('

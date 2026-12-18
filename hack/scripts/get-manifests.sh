@@ -162,7 +162,9 @@ fetch_component() {
 #   - aigrid is excluded from automated bumps (its pins are deliberate
 #     release candidates); see SKIP_BUMP in update-manifest-shas.sh.
 #   - RHDS: the current RHOAI release branch (rhoai-3.x); RHDS `main` builds
-#     no images. Bump the branch name here when a new release branch is cut.
+#     no images. The branch rolls forward automatically: update-manifest-shas.sh
+#     re-points each RHDS ref at the newest rhoai-3.x branch of the same kind
+#     (plain or -ea.*) once the RHDS repos cut it.
 #
 # NOTE: RHDS refs are recorded but not used for packaging yet. Nothing sets
 # ODH_PLATFORM_TYPE, so config/manifests/ is always fetched from the ODH refs
