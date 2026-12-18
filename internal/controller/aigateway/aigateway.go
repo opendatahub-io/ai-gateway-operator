@@ -42,11 +42,13 @@ import (
 
 	"github.com/opendatahub-io/opendatahub-operator/v2/api/common"
 	"github.com/opendatahub-io/opendatahub-operator/v2/pkg/cluster"
+	"github.com/opendatahub-io/opendatahub-operator/v2/pkg/controller/actions/dependency/certmanager"
 	"github.com/opendatahub-io/opendatahub-operator/v2/pkg/controller/conditions"
 	odhtypes "github.com/opendatahub-io/opendatahub-operator/v2/pkg/controller/types"
 	odhdeploy "github.com/opendatahub-io/opendatahub-operator/v2/pkg/deploy"
 	"github.com/opendatahub-io/opendatahub-operator/v2/pkg/manifests/kustomize"
 	"github.com/opendatahub-io/opendatahub-operator/v2/pkg/metadata/labels"
+	"github.com/opendatahub-io/opendatahub-operator/v2/pkg/utils/env"
 
 	componentApi "github.com/opendatahub-io/ai-gateway-operator/api/components/v1alpha1"
 	moduleconfig "github.com/opendatahub-io/ai-gateway-operator/pkg/config"
@@ -75,6 +77,12 @@ const (
 
 	// maasConfigName is the singleton Config anchor created by the maas-controller.
 	maasConfigName = "default"
+
+	// CA issuer group the xKS overlay's metrics Certificate requests. The
+	// issuer name and kind come from the platform PKI configuration
+	// (certmanager.DefaultBootstrapConfig / RHAI_ISSUER_REF_* env, with
+	// ODH community defaults); these land in the overlay's params.env.
+	defaultIssuerRefGroup = "cert-manager.io"
 )
 
 // maasConfigGVK identifies the MaaS Config CRD for dynamic watch registration.
@@ -169,6 +177,7 @@ type Module struct {
 	batchGatewayManifestInfo        odhtypes.ManifestInfo
 	maasManifestInfo                odhtypes.ManifestInfo
 	aiGatewayControllerManifestInfo odhtypes.ManifestInfo
+	aiGatewayControllerParamsMI     odhtypes.ManifestInfo
 	aiGridManifestInfo              odhtypes.ManifestInfo
 	aiGridOperatorManifestInfo      odhtypes.ManifestInfo
 	// apiReader reads past the manager cache, for one-off lookups that must not
@@ -209,14 +218,52 @@ func NewModule(cfg *moduleconfig.Config) (*Module, error) {
 		return nil, fmt.Errorf("failed to update images on path %s: %w", maasMI, err)
 	}
 
+	aiGatewayControllerSourcePath := "default"
+	if cfg.PlatformType == string(cluster.XKS) {
+		aiGatewayControllerSourcePath = "overlays/xks"
+	}
+
 	aiGatewayControllerMI := odhtypes.ManifestInfo{
+		Path:       cfg.ManifestsPath,
+		ContextDir: "aigatewaycontroller",
+		SourcePath: aiGatewayControllerSourcePath,
+	}
+
+	// params.env lives in the default root and is shared by both variants:
+	// the XKS overlay inherits it, so image overrides always target the
+	// default path regardless of the rendered variant.
+	aiGatewayControllerParamsMI := odhtypes.ManifestInfo{
 		Path:       cfg.ManifestsPath,
 		ContextDir: "aigatewaycontroller",
 		SourcePath: "default",
 	}
 
-	if err := odhdeploy.ApplyParams(aiGatewayControllerMI.String(), "params.env", aiGatewayControllerImageParamMap, nil); err != nil {
-		return nil, fmt.Errorf("failed to update images on path %s: %w", aiGatewayControllerMI, err)
+	if err := odhdeploy.ApplyParams(aiGatewayControllerParamsMI.String(), "params.env", aiGatewayControllerImageParamMap, nil); err != nil {
+		return nil, fmt.Errorf("failed to update images on path %s: %w", aiGatewayControllerParamsMI, err)
+	}
+
+	// On XKS the controller's metrics cert comes from cert-manager instead
+	// of OpenShift service-ca. The CA issuer is provided by the installer;
+	// like kserve's module (buildCertManagerParams), write the issuer ref
+	// into the overlay's params.env.
+	if cfg.PlatformType == string(cluster.XKS) {
+		xksParamsMI := odhtypes.ManifestInfo{
+			Path:       cfg.ManifestsPath,
+			ContextDir: "aigatewaycontroller",
+			SourcePath: "overlays/xks",
+		}
+		if err := odhdeploy.ApplyParams(
+			xksParamsMI.String(),
+			"params.env",
+			nil,
+			map[string]string{
+				"ISSUER_REF_NAME":  certmanager.DefaultBootstrapConfig().CAIssuerName,
+				"ISSUER_REF_KIND":  env.GetOrDefault(certmanager.EnvIssuerRefKind, certmanager.DefaultIssuerRefKind),
+				"ISSUER_REF_GROUP": defaultIssuerRefGroup,
+			},
+		); err != nil {
+			return nil, fmt.Errorf("failed to update ai-gateway-controller xKS params.env: %w", err)
+		}
 	}
 
 	// CRDs only: no images, no params.
@@ -266,6 +313,7 @@ func NewModule(cfg *moduleconfig.Config) (*Module, error) {
 		batchGatewayManifestInfo:        batchMI,
 		maasManifestInfo:                maasMI,
 		aiGatewayControllerManifestInfo: aiGatewayControllerMI,
+		aiGatewayControllerParamsMI:     aiGatewayControllerParamsMI,
 		aiGridManifestInfo:              aiGridMI,
 		aiGridOperatorManifestInfo:      aiGridOperatorMI,
 		meteringManifestInfo:            meteringMI,
@@ -356,8 +404,10 @@ func (m *Module) initialize(ctx context.Context, rr *odhtypes.ReconciliationRequ
 		// ManagementState field for it yet — see DESIGN discussion.
 		rr.Manifests = append(rr.Manifests, m.aiGatewayControllerManifestInfo)
 
+		// params.env lives in the default root and is inherited by the XKS
+		// overlay, so overrides target that path for both variants.
 		if err := odhdeploy.ApplyParams(
-			m.aiGatewayControllerManifestInfo.String(),
+			m.aiGatewayControllerParamsMI.String(),
 			"params.env",
 			nil,
 			map[string]string{"namespace": m.cfg.ApplicationsNamespace},
