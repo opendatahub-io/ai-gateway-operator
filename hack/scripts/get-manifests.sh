@@ -182,7 +182,7 @@ declare -A COMPONENTS=(
     # The metering service is developed in redhat-et/pricetag-metering and
     # synced here. Pinned to the sync merge commit that carries the deploy/
     # tree; re-pin to the `v2` tip once that sync PR merges.
-    [metering-service]="ai-metering-service|deploy|v2@c2fbcfdf03315a88b95559187a6fdca126f0a34b|v2@c2fbcfdf03315a88b95559187a6fdca126f0a34b"
+    [metering-service]="ai-metering-service|deploy|v2@1e17c531040ec2e82ca0b674e1079abf8484c1ab|v2@11ff9605da4f12f8a9678c1f27eb6199fb1a6e29"
 )
 
 for component_name in "${!COMPONENTS[@]}"; do
