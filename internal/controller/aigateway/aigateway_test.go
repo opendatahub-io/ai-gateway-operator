@@ -136,6 +136,7 @@ func TestNewModule(t *testing.T) {
 	g.Expect(m.batchGatewayManifestInfo.SourcePath).To(Equal("base"))
 	g.Expect(m.maasManifestInfo.ContextDir).To(Equal("maascontroller"))
 	g.Expect(m.maasManifestInfo.SourcePath).To(Equal("default"))
+	g.Expect(m.maasParamsMI.SourcePath).To(Equal("default"))
 	g.Expect(m.aiGatewayControllerManifestInfo.ContextDir).To(Equal("aigatewaycontroller"))
 	g.Expect(m.aiGatewayControllerManifestInfo.SourcePath).To(Equal("default"))
 	g.Expect(m.aiGatewayControllerParamsMI.SourcePath).To(Equal("default"))
@@ -154,6 +155,8 @@ func TestNewModuleXKS(t *testing.T) {
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(m.maasManifestInfo.ContextDir).To(Equal("maascontroller"))
 	g.Expect(m.maasManifestInfo.SourcePath).To(Equal("overlays/xks"))
+	// params.env lives in the default root; the XKS overlay inherits it.
+	g.Expect(m.maasParamsMI.SourcePath).To(Equal("default"))
 	g.Expect(m.batchGatewayManifestInfo.SourcePath).To(Equal("base"))
 	g.Expect(m.aiGatewayControllerManifestInfo.SourcePath).To(Equal("overlays/xks"))
 	// params.env lives in the default root; the XKS overlay inherits it.
