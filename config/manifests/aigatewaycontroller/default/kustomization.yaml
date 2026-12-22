@@ -6,6 +6,8 @@ namespace: opendatahub
 resources:
   - ../crd
   - ../rbac
+  # OpenShift-only RBAC; the XKS overlay deploys without it.
+  - ../rbac/ocp
   - ../manager
   - ../monitoring
 

@@ -1,0 +1,131 @@
+# ai-gateway-controller on xKS (non-OpenShift Kubernetes) clusters.
+# Inherits config/self/default and removes its OpenShift-specific parts;
+# metrics TLS comes from cert-manager instead of service-ca (see
+# cert-manager/ — the issuer is configured through the ISSUER_REF_*
+# params and provided by the installer).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: opendatahub
+
+resources:
+  - ../../default
+  - cert-manager
+  - networkpolicy.yaml
+
+configMapGenerator:
+  # xKS-only settings (the CA issuer ref); keep a stable name because the
+  # replacements below reference it directly.
+  - name: ai-gateway-controller-xks-parameters
+    envs:
+      - params.env
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+replacements:
+  # Namespace segment of the metrics Certificate names, from the shared
+  # params (same pattern as the ServiceMonitor serverName in default/).
+  - source:
+      kind: ConfigMap
+      name: ai-gateway-controller-parameters
+      fieldPath: data.namespace
+    targets:
+      - select:
+          kind: Certificate
+          name: ai-gateway-controller-metrics
+        fieldPaths:
+          - spec.commonName
+          - spec.dnsNames.0
+          - spec.dnsNames.1
+        options:
+          delimiter: "."
+          index: 1
+  # CA issuer from the xKS params.
+  - source:
+      kind: ConfigMap
+      name: ai-gateway-controller-xks-parameters
+      fieldPath: data.ISSUER_REF_NAME
+    targets:
+      - select:
+          kind: Certificate
+          name: ai-gateway-controller-metrics
+        fieldPaths:
+          - spec.issuerRef.name
+  - source:
+      kind: ConfigMap
+      name: ai-gateway-controller-xks-parameters
+      fieldPath: data.ISSUER_REF_KIND
+    targets:
+      - select:
+          kind: Certificate
+          name: ai-gateway-controller-metrics
+        fieldPaths:
+          - spec.issuerRef.kind
+  - source:
+      kind: ConfigMap
+      name: ai-gateway-controller-xks-parameters
+      fieldPath: data.ISSUER_REF_GROUP
+    targets:
+      - select:
+          kind: Certificate
+          name: ai-gateway-controller-metrics
+        fieldPaths:
+          - spec.issuerRef.group
+
+patches:
+  # OpenShift-only APIs do not exist on xKS.
+  - target:
+      group: rbac.authorization.k8s.io
+      version: v1
+      kind: ClusterRole
+      name: ai-gateway-controller-ocp-role
+    patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata:
+        name: ai-gateway-controller-ocp-role
+  - target:
+      group: rbac.authorization.k8s.io
+      version: v1
+      kind: ClusterRoleBinding
+      name: ai-gateway-controller-ocp-rolebinding
+    patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+        name: ai-gateway-controller-ocp-rolebinding
+  # OpenShift cluster-monitoring scraping: no ServiceMonitor on xKS.
+  - target:
+      group: monitoring.coreos.com
+      version: v1
+      kind: ServiceMonitor
+      name: ai-gateway-controller-metrics
+    patch: |-
+      $patch: delete
+      apiVersion: monitoring.coreos.com/v1
+      kind: ServiceMonitor
+      metadata:
+        name: ai-gateway-controller-metrics
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: ai-gateway-controller-allow-metrics-traffic
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: ai-gateway-controller-allow-metrics-traffic
+  # The service-ca annotation is OpenShift-only; the cert-manager
+  # Certificate in cert-manager/ provisions the Secret instead.
+  - target:
+      version: v1
+      kind: Service
+      name: ai-gateway-controller-metrics
+    patch: |-
+      - op: remove
+        path: /metadata/annotations/service.beta.openshift.io~1serving-cert-secret-name

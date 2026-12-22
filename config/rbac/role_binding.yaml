@@ -4,6 +4,22 @@ metadata:
   labels:
     app.kubernetes.io/name: ai-gateway-operator
   name: manager-rolebinding
+  annotations:
+    # kube-linter exceptions on this binding only; both checks stay enabled for
+    # every other binding (see docs/kube-linter.md). This is a module operator:
+    # it installs the operand ClusterRoles, and Kubernetes RBAC escalation
+    # rules require manager-role to hold every permission they grant.
+    # Expected: creates operand Deployments, StatefulSets, Jobs and CronJobs
+    # (batch gateway, MaaS, AI gateway controller, AI Grid).
+    # The annotation silences the whole check on this binding: if manager-role
+    # later gains create on pods, daemonsets or other workload kinds, kube-linter
+    # will not report it here. Review role.yaml diffs with that in mind.
+    # Re-arm: delete this key if manager-role stops granting those creates.
+    ignore-check.kube-linter.io/access-to-create-pods: "expected: module operator creates operand Deployments, StatefulSets, Jobs and CronJobs"
+    # Expected: manager-role holds the union of the operand ClusterRoles'
+    # secrets verbs (create/delete/get/list/patch/watch).
+    # Re-arm: delete this key if the operand roles stop granting secrets access.
+    ignore-check.kube-linter.io/access-to-secrets: "expected: manager-role holds the secrets verbs of the operand ClusterRoles it installs"
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
