@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 # Bump <branch>@<sha> refs in get-manifests.sh to the tip of each ref's branch:
 # ODH refs against opendatahub-io/<repo>, RHDS refs against
-# red-hat-data-services/<repo>. The branch is kept as-is; change it by hand in
-# get-manifests.sh (e.g. when a new rhoai-3.x branch is cut).
+# red-hat-data-services/<repo>. Branch names are kept as-is.
+#
+# With --rhds-release <version> (e.g. 3.8), each RHDS ref on a rhoai-3.x
+# branch is first re-pointed at that release, keeping the pin's branch kind:
+# plain rhoai-3.N pins move to rhoai-<version>, EA pins to the matching EA
+# branch (either spelling: -ea.M or EAM, e.g. rhoai-3.8EA1). Components whose
+# repo has no such branch are left untouched and reported as failures. This
+# is run on demand at release-branch freeze via the "Roll RHDS Release Refs"
+# workflow (a human decides when); the nightly bump never changes branch
+# names, and SKIP_BUMP components are never touched.
 #
 # RHDS refs are bumped so they stay accurate, but they are not used for
 # packaging yet: get-manifests.sh only fetches them when ODH_PLATFORM_TYPE is
@@ -13,6 +21,17 @@
 # open a PR for the refs that did resolve. Run locally, it exits 1 on any fetch
 # failure so a partial bump is not mistaken for a complete one.
 set -euo pipefail
+
+# Optional: --rhds-release <version> (e.g. 3.8) re-points RHDS rhoai-3.x refs
+# at that release before bumping. Without it, branch names are never changed.
+RHDS_RELEASE=""
+if [[ "${1:-}" == "--rhds-release" ]]; then
+    if [[ -z "${2:-}" || ! "${2}" =~ ^[0-9]+\.[0-9]+$ ]]; then
+        echo "[ERROR] --rhds-release needs a version like 3.8" >&2
+        exit 1
+    fi
+    RHDS_RELEASE="${2}"
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MANIFESTS_SCRIPT="${SCRIPT_DIR}/get-manifests.sh"
@@ -38,6 +57,48 @@ latest_sha() {
         return 1
     fi
     echo "${sha}"
+}
+
+# Echo the red-hat-data-services/<repo> branch of release $3 that matches the
+# pinned branch's kind: a plain rhoai-3.N pin resolves to rhoai-<release>, an
+# EA pin (-ea.M or the newer EAM spelling, e.g. rhoai-3.8EA1) to the highest
+# EA branch of that release. Non-release branches (e.g. metering-service's
+# v2) are never rolled. Exit 1 on ls-remote failure or if no matching branch
+# exists — the caller then leaves the pin untouched.
+branch_for_release() {
+    local pinned_branch="$1" repo="$2" release="$3"
+    local rel_esc="${release//./\\.}"
+    local kind="ga"
+    [[ "${pinned_branch}" =~ (-ea\.[0-9]+|EA[0-9]+)$ ]] && kind="ea"
+    local refs branch ea best="" best_ea=-1
+    if ! refs="$(GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=30 \
+        ls-remote --heads "https://github.com/red-hat-data-services/${repo}.git" 'refs/heads/rhoai-3.*')"; then
+        echo "[WARN] Failed to ls-remote red-hat-data-services/${repo}" >&2
+        return 1
+    fi
+    while read -r _ ref; do
+        branch="${ref#refs/heads/}"
+        if [[ "${kind}" == "ga" ]]; then
+            if [[ "${branch}" == "rhoai-${release}" ]]; then
+                echo "${branch}"
+                return 0
+            fi
+            continue
+        fi
+        if [[ "${branch}" =~ ^rhoai-${rel_esc}(-ea\.[0-9]+|EA[0-9]+)$ ]]; then
+            ea=0
+            [[ "${branch}" =~ (-ea\.|EA)([0-9]+)$ ]] && ea="${BASH_REMATCH[2]}"
+            if (( ea > best_ea )); then
+                best_ea="${ea}"
+                best="${branch}"
+            fi
+        fi
+    done <<< "${refs}"
+    if [[ -z "${best}" ]]; then
+        echo "[WARN] No ${kind} branch for release ${release} in red-hat-data-services/${repo}" >&2
+        return 1
+    fi
+    echo "${best}"
 }
 
 # Prints the bumped <branch>@<sha> ref on stdout. Exit 1 on a malformed ref or
@@ -137,9 +198,26 @@ for entry in "${ENTRIES[@]}"; do
         fi
     fi
     if [[ -n "${rhds_ref}" ]]; then
-        if ! new_rhds="$(bump_ref "${rhds_ref}" "red-hat-data-services" "${repo}")"; then
-            failed+=("${name}/rhds")
-            new_rhds="${rhds_ref}"
+        # With --rhds-release, re-point the RHDS release branch first; without
+        # it, branch names are left as-is (the nightly bump never changes them).
+        target_ref="${rhds_ref}"
+        rhds_ok=1
+        if [[ -n "${RHDS_RELEASE}" ]] && [[ "${rhds_ref%@*}" =~ ^rhoai-3\.[0-9]+ ]]; then
+            if target_branch="$(branch_for_release "${rhds_ref%@*}" "${repo}" "${RHDS_RELEASE}")"; then
+                if [[ "${target_branch}" != "${rhds_ref%@*}" ]]; then
+                    echo "  red-hat-data-services/${repo}: release branch ${rhds_ref%@*} -> ${target_branch}" >&2
+                fi
+                target_ref="${target_branch}@${rhds_ref##*@}"
+            else
+                failed+=("${name}/rhds-release")
+                rhds_ok=0
+            fi
+        fi
+        if [[ "${rhds_ok}" == "1" ]]; then
+            if ! new_rhds="$(bump_ref "${target_ref}" "red-hat-data-services" "${repo}")"; then
+                failed+=("${name}/rhds")
+                new_rhds="${rhds_ref}"
+            fi
         fi
     fi
 
